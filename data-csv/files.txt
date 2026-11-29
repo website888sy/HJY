@@ -1,4 +1,6 @@
-aurdino-esp.csv
+﻿aurdino-esp.csv
+BMS.csv
+cell.csv
 Doorbell-qiaship.csv
 Elevators.csv
 ReceiverRF.csv

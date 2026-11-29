@@ -238,6 +238,7 @@ function debounce(fn, ms) {
         governorates: [],
         carriers: [],
         carrierNotes: new Map(),
+        addonsMap: new Map(),
         branches: [],
       };
 
@@ -2157,7 +2158,11 @@ function debounce(fn, ms) {
       }
       function saveCart() {
         try {
-          const payload = Array.from(state.cart.values()).map((it) => ({ code: it.product.code, qty: it.qty }));
+          const payload = Array.from(state.cart.values()).map((it) => ({
+            code: it.product.code,
+            qty: it.qty,
+            addons: (it.addons || []).map((a) => ({ code: a.code, price: Number(a.price) || 0 })),
+          }));
           localStorage.setItem("hjy_cart_v1", JSON.stringify(payload));
         } catch {}
       }
@@ -2174,8 +2179,21 @@ function debounce(fn, ms) {
             const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
             if (!p) continue;
             if (p.isOut) continue;
-            state.cart.set(cartKey(p), { product: p, qty });
+            const configured = productAddons(p.code);
+            const allowed = new Map(configured.map((a) => [normalizeCodeKey(a.code), a]));
+            const addons = [];
+            const seenAddons = new Set();
+            for (const raw of (Array.isArray(row?.addons) ? row.addons : [])) {
+              const key = normalizeCodeKey(raw?.code);
+              if (!key || seenAddons.has(key)) continue;
+              const item = allowed.get(key);
+              if (!item || item.product.isOut) continue;
+              seenAddons.add(key);
+              addons.push({ code: item.code, price: Number(item.price) || 0 });
+            }
+            state.cart.set(cartKey(p), { product: p, qty, addons });
           }
+          saveCart();
         } catch {}
       }
       function orderId() {
@@ -2281,7 +2299,9 @@ function debounce(fn, ms) {
         for (const it of state.cart.values()) {
           const qty = Math.max(1, Number(it.qty) || 1);
           const got = unitPriceForQty(it.product, qty);
-          total += qty * (Number(got.unit) || 0);
+          const addons = Array.isArray(it.addons) ? it.addons : [];
+          const addonsTotal = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+          total += qty * (Number(got.unit) || 0) + addonsTotal;
         }
         return total;
       }
@@ -2291,23 +2311,55 @@ function debounce(fn, ms) {
         const k = cartKey(p);
         const it = state.cart.get(k);
         const nextQty = it ? Math.max(1, Math.min(999, Number(it.qty) + 1)) : 1;
-        state.cart.set(k, { product: p, qty: nextQty });
+        state.cart.set(k, { product: p, qty: nextQty, addons: it?.addons || [] });
         saveCart();
         renderCart();
         animateCartToggle();
         showToast("تم اضافة الطلب", 1700);
+      }
+      function addConfiguredToCart(code, selectedAddons) {
+        const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
+        if (!p || p.isOut) return;
+        const configured = productAddons(p.code);
+        const allowed = new Map(configured.map((a) => [normalizeCodeKey(a.code), a]));
+        const addons = [];
+        const seen = new Set();
+        for (const raw of (Array.isArray(selectedAddons) ? selectedAddons : [])) {
+          const key = normalizeCodeKey(raw?.code);
+          if (!key || seen.has(key)) continue;
+          const item = allowed.get(key);
+          if (!item || item.product.isOut) continue;
+          seen.add(key);
+          addons.push({ code: item.code, price: Number(item.price) || 0 });
+        }
+        const k = cartKey(p);
+        const existing = state.cart.get(k);
+        if (existing) state.cart.set(k, { product: p, qty: existing.qty, addons });
+        else state.cart.set(k, { product: p, qty: 1, addons });
+        saveCart();
+        renderCart();
+        animateCartToggle();
+        showToast(existing ? "تم تحديث إضافات المنتج" : "تم إضافة المنتج مع الإضافات", 1800);
       }
       function setCartQty(code, qty) {
         const k = normalizeCodeKey(code);
         const it = state.cart.get(k);
         if (!it) return;
         const q = Math.max(1, Math.min(999, Number(qty) || 1));
-        state.cart.set(k, { product: it.product, qty: q });
+        state.cart.set(k, { product: it.product, qty: q, addons: it.addons || [] });
         saveCart();
         renderCart();
       }
       function removeFromCart(code) {
         state.cart.delete(normalizeCodeKey(code));
+        saveCart();
+        renderCart();
+      }
+      function removeAddonFromCart(baseCode, addonCode) {
+        const k = normalizeCodeKey(baseCode);
+        const it = state.cart.get(k);
+        if (!it) return;
+        it.addons = (it.addons || []).filter((a) => normalizeCodeKey(a.code) !== normalizeCodeKey(addonCode));
         saveCart();
         renderCart();
       }
@@ -2335,6 +2387,9 @@ function debounce(fn, ms) {
           const pricing = unitPriceForQty(p, qty);
           const unit = Number(pricing.unit) || 0;
           const line = qty * unit;
+          const addons = Array.isArray(it.addons) ? it.addons : [];
+          const addonsTotal = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+          const lineTotal = line + addonsTotal;
           const applied = pricing.applied;
           const baseUnit = Number(p.price) || 0;
           const discountApplied = Boolean(applied) && unit < baseUnit;
@@ -2380,8 +2435,21 @@ function debounce(fn, ms) {
                       <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
                     </div>
                     <div class="cart-unit-price">$${escapeHtml(formatMoney(unit))}/قطعة</div>
-                    <div class="cart-line-total">$${escapeHtml(formatMoney(line))}</div>
+                    <div class="cart-line-total">$${escapeHtml(formatMoney(lineTotal))}</div>
                   </div>
+                  ${addons.length ? `<details class="cart-addons-group">
+                    <summary>إضافات (${addons.length}) <span>+$${escapeHtml(formatMoney(addonsTotal))} مرة واحدة</span></summary>
+                    <div class="cart-addons-list">
+                      ${addons.map((a) => {
+                        const ap = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(a.code));
+                        return `<div class="cart-addon-row">
+                          <span class="cart-addon-name">${escapeHtml(ap?.name || a.code)}</span>
+                          <span class="cart-addon-price">+$${escapeHtml(formatMoney(a.price))}</span>
+                          <button type="button" class="cart-addon-remove" data-remove-addon="${escapeHtmlAttr(a.code)}" data-base="${escapeHtmlAttr(p.code)}" title="إزالة الإضافة">×</button>
+                        </div>`;
+                      }).join("")}
+                    </div>
+                  </details>` : ""}
                 </div>
               </div>
             </div>
@@ -2422,10 +2490,13 @@ function debounce(fn, ms) {
           const pricing = unitPriceForQty(p, qty);
           const unit = Number(pricing.unit) || 0;
           const line = qty * unit;
+          const addons = Array.isArray(it.addons) ? it.addons : [];
+          const addonsTotal = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+          const lineTotal = line + addonsTotal;
           const base = Number(p.price) || 0;
           const baseLine = qty * base;
-          baseTotal += baseLine;
-          discountedTotal += line;
+          baseTotal += baseLine + addonsTotal;
+          discountedTotal += lineTotal;
           const disNote = String(p?.disNote ?? "").trim();
           const disLines = [];
           if (pricing.applied && pricing.applied.type === "PERCENT")
@@ -2469,8 +2540,9 @@ function debounce(fn, ms) {
                       <div>$${escapeHtml(formatMoney(unit))}/قطعة</div>
                       ${unit !== base && base > 0 ? `<div class="mini-note">بدل $${escapeHtml(formatMoney(base))}</div>` : ""}
                     </div>
-                    <div class="cart-line-total">$${escapeHtml(formatMoney(line))}</div>
+                    <div class="cart-line-total">$${escapeHtml(formatMoney(lineTotal))}</div>
                   </div>
+                  ${addons.length ? `<div class="cart-addons-note">إضافات: ${addons.map((a) => escapeHtml(state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(a.code))?.name || a.code)).join(" - ")} <b>(+$${escapeHtml(formatMoney(addonsTotal))})</b></div>` : ""}
                   ${disText ? `<div class="cart-discount">${escapeHtml(disText)}</div>` : ""}
                 </div>
               </div>
@@ -2779,6 +2851,7 @@ function debounce(fn, ms) {
         const view = state.viewMode;
         const favOn = isFavorite(p.code);
         const isHot = isHotCode(p.code);
+        const priceRange = productPriceRange(p);
         
         const allCodes = [p.code];
         if (Array.isArray(p.photoList)) {
@@ -2826,8 +2899,9 @@ function debounce(fn, ms) {
               ${showAbout1 ? `<p class="desc">${escapeHtml(p.about1)}</p>` : ""}
               ${showDis ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
-                <span class="price-now">$${escapeHtml(formatMoney(p.price))}</span>
-                <span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>
+                <span class="price-now">${escapeHtml(priceRange.hasAddons ? `$${formatMoney(priceRange.min)} - $${formatMoney(priceRange.max)}` : `$${formatMoney(priceRange.min)}`)}</span>
+                ${priceRange.hasAddons ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
+                ${priceRange.hasAddons ? `<span class="mini-note" style="font-weight:800">+ إضافات</span>` : ""}
               </div>
               <div class="actions">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3007,6 +3081,13 @@ function debounce(fn, ms) {
         els.productMeta.textContent = p.code ? `CODE: ${p.code}` : "—";
         const favOn = isFavorite(p.code);
         const disText = disTextForProduct(p);
+        const pAddons = productAddons(p.code);
+        const cartItem = state.cart.get(cartKey(p));
+        const checkedAddonKeys = new Set((cartItem?.addons || []).map((a) => normalizeCodeKey(a.code)));
+        const checkedAddonSum = pAddons
+          .filter((a) => checkedAddonKeys.has(normalizeCodeKey(a.code)))
+          .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+        const priceRange = productPriceRange(p);
         updateOGMeta(p);
         
         // Generate candidates combining all codes (main code + photoList)
@@ -3042,7 +3123,9 @@ function debounce(fn, ms) {
         const btn =
           p.isOut
             ? `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`
-            : `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">إضافة إلى السلة</button>`;
+            : pAddons.length
+              ? `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}" data-add-configured="1">${cartItem ? "تحديث الإضافات في السلة" : "أضف الأساسي + الإضافات إلى السلة"}</button>`
+              : `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">إضافة إلى السلة</button>`;
         if (normalizeCodeKey(state.suggestExpandedCode) !== normalizeCodeKey(p.code)) state.suggestLimit = 5;
         const suggestedAll = computeSuggestedProducts(p);
         const expanded = normalizeCodeKey(state.suggestExpandedCode) === normalizeCodeKey(p.code);
@@ -3096,6 +3179,32 @@ function debounce(fn, ms) {
           </div>
         `;
         const about2Html = p.about2 ? `<p style="font-size:14px;color:var(--text);white-space:pre-wrap;margin:10px 0 0 0">${escapeHtml(p.about2)}</p>` : "";
+        const addonsHtml = pAddons.length && !p.isOut
+          ? `<div class="product-addons" id="productAddons" data-base-price="${escapeHtmlAttr(String(Number(p.price) || 0))}">
+              <div class="product-addons-head">
+                <div>
+                  <b>إضافات المنتج</b>
+                  <span>اختر ما تريد — تُحسب مرة واحدة مع المنتج الأساسي</span>
+                </div>
+                <span class="product-addons-count">${pAddons.length} إضافة</span>
+              </div>
+              <div class="product-addons-list">
+                ${pAddons.map((a) => {
+                  const checked = checkedAddonKeys.has(normalizeCodeKey(a.code));
+                  const normal = Number(a.product.price) || 0;
+                  return `<label class="product-addon-option${a.product.isOut ? " is-out" : ""}">
+                    <input type="checkbox" data-addon-pick="${escapeHtmlAttr(a.code)}" data-addon-price="${escapeHtmlAttr(String(a.price))}" ${checked ? "checked" : ""} ${a.product.isOut ? "disabled" : ""} onchange="window.__hjyUpdateAddonTotal && window.__hjyUpdateAddonTotal(this)">
+                    <span class="pao-main">
+                      <b>${escapeHtml(a.product.name || a.code)}</b>
+                      <small>${escapeHtml(a.code)}${a.product.isOut ? " — غير متوفر" : ""}</small>
+                    </span>
+                    <span class="pao-price">+$${escapeHtml(formatMoney(a.price))}${normal > a.price ? ` <s>$${escapeHtml(formatMoney(normal))}</s>` : ""}</span>
+                  </label>`;
+                }).join("")}
+              </div>
+              <div class="product-addons-total">الإجمالي مع الإضافات: <b id="addonsLiveTotal">$${escapeHtml(formatMoney((Number(p.price) || 0) + checkedAddonSum))}</b></div>
+            </div>`
+          : "";
         
         els.productDetails.innerHTML = `
           <div style="display:grid;gap:12px">
@@ -3135,9 +3244,10 @@ function debounce(fn, ms) {
               ${p.about2 ? `<div class="desc" style="font-size:14px;line-height:1.75;">${formatAboutTextPlain(p.about2)}</div>` : ""}
               ${disText ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
-                <span class="price-now">$${escapeHtml(formatMoney(p.price))}</span>
-                <span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>
+                <span class="price-now">${escapeHtml(priceRange.hasAddons ? `$${formatMoney(priceRange.min)} - $${formatMoney(priceRange.max)}` : `$${formatMoney(priceRange.min)}`)}</span>
+                ${priceRange.hasAddons ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
               </div>
+              ${addonsHtml}
               <div class="code">${escapeHtml(p.code)}</div>
               <div class="actions" style="margin-top:4px">${btn}</div>
               <div class="actions" style="margin-top:0">
@@ -3245,6 +3355,22 @@ function debounce(fn, ms) {
         if (!cleaned) throw new Error("Empty");
         await sendToTelegramKind("feedback", cleaned);
       }
+      function telegramEscapeText(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+      function formatTelegramOrderText(text) {
+        return String(text ?? "").split("\n").map((line) => {
+          const m = line.match(/^موقع على الخريطة:\s*(https?:\/\/\S+)\s*$/i);
+          if (m) {
+            const href = String(m[1]).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+            return `موقع على الخريطة: <a href="${href}">🗺️ اضغط لفتح الموقع</a>`;
+          }
+          return telegramEscapeText(line);
+        }).join("\n");
+      }
       async function sendToTelegramKind(kind, text) {
         const cleaned = String(text ?? "").replace(/[\u200B-\u200F\uFEFF]/g, "").trim();
         if (!cleaned) throw new Error("Empty");
@@ -3265,8 +3391,10 @@ function debounce(fn, ms) {
 
         const chatId = "2067991553"; 
         const url = `https://api.telegram.org/bot${fullToken}/sendMessage`;
+        const isOrder = k === "orders";
+        const outgoing = isOrder ? formatTelegramOrderText(cleaned) : cleaned;
         
-        const chunks = splitText(cleaned, 3500).filter((c) => String(c ?? "").trim().length > 0);
+        const chunks = splitText(outgoing, 3500).filter((c) => String(c ?? "").trim().length > 0);
         
         let sentCount = 0;
         for (let i = 0; i < chunks.length; i++) {
@@ -3274,8 +3402,9 @@ function debounce(fn, ms) {
           if (!part) continue;
           const prefix = chunks.length > 1 ? `(${i + 1}/${chunks.length})\n` : "";
           const payloadText = prefix + part;
-          
-          const body = new URLSearchParams({ chat_id: chatId, text: payloadText, disable_web_page_preview: "true" }).toString();
+          const params = { chat_id: chatId, text: payloadText, disable_web_page_preview: "true" };
+          if (isOrder) params.parse_mode = "HTML";
+          const body = new URLSearchParams(params).toString();
 
           try {
             // استخدام no-cors لتجاوز حظر المتصفحات، الطلب سيصل لتيلغرام لكن لن نستطيع قراءة الرد (تعليمي)
@@ -3345,14 +3474,24 @@ function debounce(fn, ms) {
           const pricing = unitPriceForQty(p, qty);
           const unit = Number(pricing.unit) || 0;
           const line = qty * unit;
-          total += line;
+          const addons = Array.isArray(it.addons) ? it.addons : [];
+          const addonsTotal = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+          total += line + addonsTotal;
           const base = Number(p.price) || 0;
           const baseLine = qty * base;
-          baseTotal += baseLine;
+          baseTotal += baseLine + addonsTotal;
           lines.push(``);
           lines.push(`الكود: ${p.code}`);
           lines.push(`الاسم: ${p.name}`);
           lines.push(`الكمية: ${qty}`);
+          if (addons.length) {
+            const addonNames = addons.map((a) => {
+              const ap = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(a.code));
+              return ap?.name || a.code;
+            });
+            lines.push(`إضافة: ${addonNames.join(" - ")}`);
+            lines.push(`سعر الإضافات: $${formatMoney(addonsTotal)} (مرة واحدة)`);
+          }
           lines.push(`سعر القطعة: $${formatMoney(unit)}`);
           if (pricing.applied && pricing.applied.type === "PERCENT")
             lines.push(`خصم مطبق: ${formatMoney(pricing.applied.value)}% (عند ${pricing.applied.qty} قطع أو أكثر)`);
@@ -3361,9 +3500,8 @@ function debounce(fn, ms) {
           if (base > 0 && unit !== base) {
             lines.push(`قبل الخصم: $${formatMoney(baseLine)}`);
             lines.push(`بعد الخصم: $${formatMoney(line)}`);
-          } else {
-            lines.push(`إجمالي المنتج: $${formatMoney(line)}`);
           }
+          lines.push(`إجمالي المنتج: $${formatMoney(line + addonsTotal)}`);
         }
         lines.push(``);
         lines.push(`----------------`);
@@ -3531,6 +3669,7 @@ function debounce(fn, ms) {
       function renderMiniProductCard(p) {
         const cand = buildPhotoCandidates(p.code, p.photoList && p.photoList.length ? [p.photoList[0]] : [], true);
         const src = cand[0] || PLACEHOLDER_IMG;
+        const priceRange = productPriceRange(p);
         return `
           <article class="card" data-code="${escapeHtmlAttr(p.code)}" style="min-height:200px">
             <div class="thumb">
@@ -3550,7 +3689,7 @@ function debounce(fn, ms) {
             <div class="card-body" style="gap:6px">
               <p class="name">${escapeHtml(p.name)}</p>
               <div class="prices">
-                <span class="price-now">$${escapeHtml(formatMoney(p.price))}</span>
+                <span class="price-now">${escapeHtml(priceRange.hasAddons ? `$${formatMoney(priceRange.min)} - $${formatMoney(priceRange.max)}` : `$${formatMoney(priceRange.min)}`)}</span>
               </div>
               <div class="actions" style="margin-top:2px">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3803,6 +3942,54 @@ function debounce(fn, ms) {
         state.homeProducts = [...available, ...outOfStock];
         setHomeStatus("", false);
       }
+      async function loadAddons() {
+        state.addonsMap = new Map();
+        try {
+          const res = await fetchTextCached("data/addons.csv", 60 * 1000);
+          if (!res || !res.text) return;
+          const lines = String(res.text).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+          for (const line of lines) {
+            const parts = line.split(";").map((x) => x.trim());
+            if (!parts.length || /^base_?code$/i.test(parts[0])) continue;
+            if (parts.length < 3) continue;
+            const baseKey = normalizeCodeKey(parts[0]);
+            const addonCode = String(parts[1] || "").trim();
+            const addonPrice = Math.max(0, Number(parts[2]) || 0);
+            if (!baseKey || !addonCode) continue;
+            const list = state.addonsMap.get(baseKey) || [];
+            list.push({ code: addonCode, price: addonPrice, sort: Number(parts[3]) || list.length });
+            state.addonsMap.set(baseKey, list);
+          }
+          for (const [key, list] of state.addonsMap) {
+            list.sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0));
+          }
+        } catch {}
+      }
+      function productAddons(code) {
+        const list = state.addonsMap.get(normalizeCodeKey(code)) || [];
+        const out = [];
+        const seen = new Set();
+        for (const a of list) {
+          const key = normalizeCodeKey(a.code);
+          if (!key || seen.has(key)) continue;
+          const product = state.allProducts.find((p) => normalizeCodeKey(p.code) === key);
+          if (!product) continue;
+          seen.add(key);
+          out.push({ code: product.code, price: Number(a.price) || 0, product });
+        }
+        return out;
+      }
+      function productPriceRange(p) {
+        const base = Number(p?.price) || 0;
+        const addons = productAddons(p?.code);
+        const extra = addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+        return { min: base, max: base + extra, count: addons.length, hasAddons: addons.length > 0 };
+      }
+      function productPriceRangeText(p) {
+        const r = productPriceRange(p);
+        if (!r.hasAddons) return `$${formatMoney(r.min)}`;
+        return `$${formatMoney(r.min)} - $${formatMoney(r.max)}`;
+      }
       async function loadProducts() {
         const baseText = "جاري تحميل المنتجات , انتظر قليلاً";
         setHomeStatus(baseText, false);
@@ -3877,6 +4064,7 @@ function debounce(fn, ms) {
             }
           }
           state.allProducts = Array.from(productsByCode.values());
+          await loadAddons();
           renderCategoryPills();
           stillLoading = false;
           clearTimeout(slowTimer);
@@ -4930,7 +5118,16 @@ function debounce(fn, ms) {
           const add = t.closest("[data-add]");
           if (add instanceof HTMLElement) {
             const code = add.getAttribute("data-add");
-            if (code) addToCart(code);
+            if (code) {
+              if (add.hasAttribute("data-add-configured")) {
+                const picked = Array.from(document.querySelectorAll("#productAddons input[data-addon-pick]:checked"))
+                  .map((el) => ({ code: el.getAttribute("data-addon-pick"), price: Number(el.getAttribute("data-addon-price")) || 0 }))
+                  .filter((x) => x.code);
+                addConfiguredToCart(code, picked);
+              } else {
+                addToCart(code);
+              }
+            }
             return;
           }
           const prod = t.closest("[data-product]");
@@ -4961,7 +5158,16 @@ function debounce(fn, ms) {
           const add = t.closest("[data-add]");
           if (add instanceof HTMLElement) {
             const code = add.getAttribute("data-add");
-            if (code) addToCart(code);
+            if (code) {
+              if (add.hasAttribute("data-add-configured")) {
+                const picked = Array.from(document.querySelectorAll("#productAddons input[data-addon-pick]:checked"))
+                  .map((el) => ({ code: el.getAttribute("data-addon-pick"), price: Number(el.getAttribute("data-addon-price")) || 0 }))
+                  .filter((x) => x.code);
+                addConfiguredToCart(code, picked);
+              } else {
+                addToCart(code);
+              }
+            }
             return;
           }
           const prod = t.closest("[data-product]");
@@ -5108,6 +5314,13 @@ function debounce(fn, ms) {
         els.cartContent.addEventListener("click", (e) => {
           const t = e.target;
           if (!(t instanceof HTMLElement)) return;
+          const remAddon = t.closest("[data-remove-addon]");
+          if (remAddon instanceof HTMLElement) {
+            const addon = remAddon.getAttribute("data-remove-addon");
+            const base = remAddon.getAttribute("data-base");
+            if (addon && base) removeAddonFromCart(base, addon);
+            return;
+          }
           const rem = t.closest("[data-remove]");
           if (rem instanceof HTMLElement) {
             const code = rem.getAttribute("data-remove");
@@ -5154,6 +5367,13 @@ function debounce(fn, ms) {
           const img = t.closest('img[data-zoom="1"]');
           if (img instanceof HTMLImageElement) {
             openImgModal(img.currentSrc || img.src);
+            return;
+          }
+          const remAddon = t.closest("[data-remove-addon]");
+          if (remAddon instanceof HTMLElement) {
+            const addon = remAddon.getAttribute("data-remove-addon");
+            const base = remAddon.getAttribute("data-base");
+            if (addon && base) removeAddonFromCart(base, addon);
             return;
           }
           const rem = t.closest("[data-remove]");
@@ -5269,7 +5489,13 @@ function debounce(fn, ms) {
                 const k = cartKey(p);
                 const cur = state.cart.get(k);
                 const nextQty = cur ? Math.max(1, Math.min(999, Number(cur.qty) + qty)) : Math.min(999, qty);
-                state.cart.set(k, { product: p, qty: nextQty });
+                const merged = new Map((cur?.addons || []).map((a) => [normalizeCodeKey(a.code), { code: a.code, price: Number(a.price) || 0 }]));
+                for (const a of (Array.isArray(line?.addons) ? line.addons : [])) {
+                  const key = normalizeCodeKey(a?.code);
+                  if (!key) continue;
+                  merged.set(key, { code: String(a.code), price: Number(a.price) || 0 });
+                }
+                state.cart.set(k, { product: p, qty: nextQty, addons: Array.from(merged.values()) });
               }
               saveCart();
               renderCart();
@@ -5411,7 +5637,16 @@ function debounce(fn, ms) {
           const add = t.closest("[data-add]");
           if (add instanceof HTMLElement) {
             const code = add.getAttribute("data-add");
-            if (code) addToCart(code);
+            if (code) {
+              if (add.hasAttribute("data-add-configured")) {
+                const picked = Array.from(document.querySelectorAll("#productAddons input[data-addon-pick]:checked"))
+                  .map((el) => ({ code: el.getAttribute("data-addon-pick"), price: Number(el.getAttribute("data-addon-price")) || 0 }))
+                  .filter((x) => x.code);
+                addConfiguredToCart(code, picked);
+              } else {
+                addToCart(code);
+              }
+            }
             return;
           }
           const prod = t.closest("[data-product]");
@@ -5672,7 +5907,11 @@ function debounce(fn, ms) {
             total: totalNow,
             invoice,
             details: invoiceDetails,
-            items: Array.from(state.cart.values()).map((it) => ({ code: it.product.code, qty: Math.max(1, Number(it.qty) || 1) })),
+            items: Array.from(state.cart.values()).map((it) => ({
+              code: it.product.code,
+              qty: Math.max(1, Number(it.qty) || 1),
+              addons: (it.addons || []).map((a) => ({ code: a.code, price: Number(a.price) || 0 })),
+            })),
           };
           try {
             await sendToTelegramKind("orders", invoice);
@@ -5739,6 +5978,17 @@ function debounce(fn, ms) {
             img.style.opacity = 1;
           } catch {}
         }
+      };
+      window.__hjyUpdateAddonTotal = function () {
+        const box = document.getElementById("productAddons");
+        if (!(box instanceof HTMLElement)) return;
+        const base = Number(box.getAttribute("data-base-price")) || 0;
+        let sum = 0;
+        box.querySelectorAll('input[data-addon-pick]:checked').forEach((el) => {
+          sum += Number(el.getAttribute("data-addon-price")) || 0;
+        });
+        const total = document.getElementById("addonsLiveTotal");
+        if (total) total.textContent = `$${formatMoney(base + sum)}`;
       };
       try {
         loadFavorites();

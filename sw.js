@@ -1,5 +1,5 @@
 ﻿/* HJY site service worker - network-first for app code, cache-first for photos */
-const VERSION = "hjy-site-v20";
+const VERSION = "hjy-site-v21";
 const STATIC_CACHE = VERSION + "-static";
 const PHOTO_CACHE = VERSION + "-photo";
 

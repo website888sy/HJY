@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'hjy-admin-cache-v36';
+﻿const CACHE_NAME = 'hjy-admin-cache-v38';
 const urlsToCache = [
   './',
   './index.html',

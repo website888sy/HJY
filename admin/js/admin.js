@@ -3830,7 +3830,10 @@ const Products = {
       const info = App.globalIndex ? App.globalIndex.get(String(r.addon_code || '').toLowerCase()) : null;
       const name = info?.name || r.addon_code;
       const normal = Number(info?.price) || 0;
+      const cand = genPhotoCandidates(r.addon_code, info?.photo || '', 0);
+      const img = cand[0] || NO_IMG_SVG;
       return `<div class="addon-selected-row">
+        <span class="addon-thumb"><img src="${esc(img)}" alt="${esc(name)}" loading="eager" decoding="async" onerror="this.onerror=null;this.src=window.NO_IMG_SVG"></span>
         <div class="addon-selected-main">
           <b>${esc(name)}</b>
           <small>${esc(r.addon_code)}${normal ? ` • السعر الأصلي $${nf(normal)}` : ''}</small>
@@ -3865,8 +3868,11 @@ const Products = {
     }
     box.innerHTML = items.map((p) => {
       const key = String(p.code || '').toLowerCase();
+      const cand = genPhotoCandidates(p.code, p.photo || '', 0);
+      const img = cand[0] || NO_IMG_SVG;
       return `<label class="addon-picker-row">
         <input type="checkbox" ${selected.has(key) ? 'checked' : ''} onchange="Products.toggleAddon('${esc(p.code)}', this.checked)">
+        <span class="addon-thumb"><img src="${esc(img)}" alt="${esc(p.name || p.code)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=window.NO_IMG_SVG"></span>
         <span class="addon-picker-main"><b>${esc(p.name || p.code)}</b><small>${esc(p.code)}</small></span>
         <span class="addon-picker-price">$${nf(p.price)}</span>
       </label>`;

@@ -757,3 +757,18 @@ body.prices-hidden .table-wrap tbody td:nth-child(7) { display: none; }
 .addon-picker-price { flex: none; font-size: 11px; font-weight: 900; color: var(--success); }
 .addon-empty { padding: 10px; text-align: center; color: var(--muted); font-size: 11.5px; font-weight: 700; }
 .addon-warning { padding: 7px 9px; border-radius: 8px; background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; font-size: 11px; font-weight: 700; }
+
+/* Add-on thumbnails + narrow-screen safety */
+.addon-selected-row, .addon-picker-row { min-width: 0; }
+.addon-thumb {
+  flex: none; width: 36px; height: 36px; border-radius: 7px; overflow: hidden;
+  border: 1px solid #eef2f7; background: #fff; display: grid; place-items: center;
+}
+.addon-picker-row .addon-thumb { width: 30px; height: 30px; }
+.addon-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.addon-selected-main, .addon-picker-main { min-width: 0; }
+@media (max-width: 640px) {
+  .addon-selected-row { flex-wrap: wrap; }
+  .addon-selected-main { flex: 1 1 120px; }
+  .addon-selected-price { width: 100%; }
+}

@@ -155,6 +155,11 @@ photo/EVE72-40-3.webp
 photo/EVE72-40-4.webp
 photo/EVE72-40-5.webp
 photo/EVE72-40.webp
+photo/EVE72-40K-1.webp
+photo/EVE72-40K-2.webp
+photo/EVE72-40K-3.webp
+photo/EVE72-40K-4.webp
+photo/EVE72-40K.webp
 photo/EVE98-5-1.webp
 photo/EVE98-5-2.webp
 photo/EVE98-5-3.webp

@@ -42,7 +42,7 @@
       gtag('js', new Date());
       gtag('config', 'G-R0TNDNSFXQ');
     </script>
-    <link rel="stylesheet" href="css/main.css?v=10">
+    <link rel="stylesheet" href="css/main.css?v=12">
   </head>
   <body>
     <div class="cats-sidebar-backdrop" id="catsSidebarBackdrop"></div>
@@ -321,11 +321,11 @@
 
                 <div style="background:rgba(25,183,255,0.1);padding:12px;border-radius:12px;border:1px solid rgba(25,183,255,0.3);display:grid;gap:8px">
                   <div style="font-weight:900;color:var(--primary-3)">يرجى إرسال دفعة صغيرة (3-10$ حسب حجم المنتج بالدولار أو السوري بسعر يوم ) مسبقاً لتثبيت الطلب على شام كاش</div>
-                  <div style="display:flex;gap:8px;align-items:center;background:#fff;padding:8px;border-radius:8px">
+                  <div class="checkout-inline-row" style="background:#fff;padding:8px;border-radius:8px">
                     <code style="flex:1;word-break:break-all;font-size:12px;color:#d11">4acb502d12716cfb533d04cda0ecdd9f</code>
                     <button class="btn btn-primary" type="button" onclick="navigator.clipboard.writeText('4acb502d12716cfb533d04cda0ecdd9f'); alert('تم النسخ');" style="padding:4px 8px;font-size:12px">نسخ الـ QR</button>
                   </div>
-                  <div style="display:flex;gap:10px;align-items:center">
+                  <div class="checkout-inline-row">
                     <img src="sham-cash.webp" alt="QR Code" style="width:80px;height:80px;border-radius:8px;object-fit:cover;border:1px solid var(--border);cursor:pointer;" onclick="openImgModal(this.src)" onerror="this.style.display='none'" />
                     <button type="button" class="btn btn-ghost" onclick="openImgModal('sham-cash.webp')" style="padding:6px;font-size:16px;border-radius:50%;" title="تكبير الصورة">🔍</button>
                     <a href="sham-cash.webp" download class="btn btn-ghost" style="padding:6px 12px;font-size:12px;text-decoration:none">تحميل الصورة</a>
@@ -451,7 +451,7 @@
               </div>
               <label style="display:grid;gap:6px">
                 <span style="font-weight:800">ملاحظات <span class="mini-note">اختياري</span></span>
-                <div style="display:flex;gap:10px;align-items:flex-start">
+                <div class="checkout-inline-row" style="align-items:flex-start">
                   <div class="field-row" style="flex:1">
                     <textarea
                       id="orderNotesInput"
@@ -474,7 +474,7 @@
                 <div style="font-size:13px; font-weight:bold; color:var(--text); text-align:center; padding:10px; background:var(--surface); border:1px solid var(--border); border-radius:8px;">
                   واجهتك مشكلة ؟ يرجى مساعدتنا على تحسين خدماتنا , يمكنك إرسال رسالة لنا او تقييم
                 </div>
-                <div style="display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))">
+                <div class="after-actions-grid">
                   <button class="btn btn-ghost" id="afterComplaintBtn" type="button">شكاوي</button>
                   <button class="btn btn-ghost" id="afterRatingBtn" type="button">التقييم</button>
                   <button class="btn btn-ghost" id="afterOrdersBtn" type="button">طلباتي سابقة</button>
@@ -623,6 +623,6 @@
         window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
       }
     </script>
-    <script src="js/main.js?v=14"></script>
+    <script src="js/main.js?v=17"></script>
   </body>
 </html>

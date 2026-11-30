@@ -2334,12 +2334,25 @@ function debounce(fn, ms) {
         }
         const k = cartKey(p);
         const existing = state.cart.get(k);
-        if (existing) state.cart.set(k, { product: p, qty: existing.qty, addons });
-        else state.cart.set(k, { product: p, qty: 1, addons });
+        if (existing) {
+          const oldAddons = Array.isArray(existing.addons) ? existing.addons : [];
+          const sameAddons = oldAddons.length === addons.length && oldAddons.every((a) =>
+            addons.some((b) => normalizeCodeKey(b.code) === normalizeCodeKey(a.code) && Number(b.price) === Number(a.price))
+          );
+          if (sameAddons) {
+            state.cart.set(k, { product: p, qty: Math.max(1, Math.min(999, Number(existing.qty) + 1)), addons });
+            showToast("تمت إضافة قطعة أخرى", 1700);
+          } else {
+            state.cart.set(k, { product: p, qty: existing.qty, addons });
+            showToast("تم تحديث إضافات المنتج", 1800);
+          }
+        } else {
+          state.cart.set(k, { product: p, qty: 1, addons });
+          showToast("تم إضافة المنتج مع الإضافات", 1800);
+        }
         saveCart();
         renderCart();
         animateCartToggle();
-        showToast(existing ? "تم تحديث إضافات المنتج" : "تم إضافة المنتج مع الإضافات", 1800);
       }
       function setCartQty(code, qty) {
         const k = normalizeCodeKey(code);
@@ -2442,7 +2455,10 @@ function debounce(fn, ms) {
                     <div class="cart-addons-list">
                       ${addons.map((a) => {
                         const ap = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(a.code));
+                        const cand = buildPhotoCandidates(ap?.code || a.code, ap?.photoList && ap.photoList.length ? [ap.photoList[0]] : [], true);
+                        const img = cand[0] || PLACEHOLDER_IMG;
                         return `<div class="cart-addon-row">
+                          <span class="cart-addon-thumb"><img src="${escapeHtmlAttr(img)}" data-src-list="${escapeHtmlAttr(JSON.stringify(cand))}" data-src-idx="0" alt="${escapeHtmlAttr(ap?.name || a.code)}" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="window.__hjyImgFallback && window.__hjyImgFallback(this)"></span>
                           <span class="cart-addon-name">${escapeHtml(ap?.name || a.code)}</span>
                           <span class="cart-addon-price">+$${escapeHtml(formatMoney(a.price))}</span>
                           <button type="button" class="cart-addon-remove" data-remove-addon="${escapeHtmlAttr(a.code)}" data-base="${escapeHtmlAttr(p.code)}" title="إزالة الإضافة">×</button>
@@ -3124,7 +3140,7 @@ function debounce(fn, ms) {
           p.isOut
             ? `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`
             : pAddons.length
-              ? `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}" data-add-configured="1">${cartItem ? "تحديث الإضافات في السلة" : "أضف الأساسي + الإضافات إلى السلة"}</button>`
+              ? `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}" data-add-configured="1">إضافة إلى السلة</button>`
               : `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">إضافة إلى السلة</button>`;
         if (normalizeCodeKey(state.suggestExpandedCode) !== normalizeCodeKey(p.code)) state.suggestLimit = 5;
         const suggestedAll = computeSuggestedProducts(p);
@@ -3182,18 +3198,29 @@ function debounce(fn, ms) {
         const addonsHtml = pAddons.length && !p.isOut
           ? `<div class="product-addons" id="productAddons" data-base-price="${escapeHtmlAttr(String(Number(p.price) || 0))}">
               <div class="product-addons-head">
-                <div>
-                  <b>إضافات المنتج</b>
-                  <span>اختر ما تريد — تُحسب مرة واحدة مع المنتج الأساسي</span>
-                </div>
+                <b>إضافات المنتج</b>
                 <span class="product-addons-count">${pAddons.length} إضافة</span>
               </div>
               <div class="product-addons-list">
                 ${pAddons.map((a) => {
                   const checked = checkedAddonKeys.has(normalizeCodeKey(a.code));
                   const normal = Number(a.product.price) || 0;
+                  const cand = buildPhotoCandidates(a.product.code, a.product.photoList && a.product.photoList.length ? [a.product.photoList[0]] : [], true);
+                  const addonImg = cand[0] || PLACEHOLDER_IMG;
                   return `<label class="product-addon-option${a.product.isOut ? " is-out" : ""}">
                     <input type="checkbox" data-addon-pick="${escapeHtmlAttr(a.code)}" data-addon-price="${escapeHtmlAttr(String(a.price))}" ${checked ? "checked" : ""} ${a.product.isOut ? "disabled" : ""} onchange="window.__hjyUpdateAddonTotal && window.__hjyUpdateAddonTotal(this)">
+                    <span class="pao-thumb">
+                      <img
+                        src="${escapeHtmlAttr(addonImg)}"
+                        data-src-list="${escapeHtmlAttr(JSON.stringify(cand))}"
+                        data-src-idx="0"
+                        alt="${escapeHtmlAttr(a.product.name || a.code)}"
+                        loading="eager"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        onerror="window.__hjyImgFallback && window.__hjyImgFallback(this)"
+                      />
+                    </span>
                     <span class="pao-main">
                       <b>${escapeHtml(a.product.name || a.code)}</b>
                       <small>${escapeHtml(a.code)}${a.product.isOut ? " — غير متوفر" : ""}</small>
@@ -3202,7 +3229,7 @@ function debounce(fn, ms) {
                   </label>`;
                 }).join("")}
               </div>
-              <div class="product-addons-total">الإجمالي مع الإضافات: <b id="addonsLiveTotal">$${escapeHtml(formatMoney((Number(p.price) || 0) + checkedAddonSum))}</b></div>
+              <div class="product-addons-total">الإجمالي: <b id="addonsLiveTotal">$${escapeHtml(formatMoney((Number(p.price) || 0) + checkedAddonSum))}</b></div>
             </div>`
           : "";
         

@@ -2456,7 +2456,7 @@ function debounce(fn, ms) {
                     <div class="cart-addons-list">
                       ${addons.map((a) => {
                         const ap = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(a.code));
-                        const cand = buildPhotoCandidates(ap?.code || a.code, ap?.photoList && ap.photoList.length ? [ap.photoList[0]] : [], true);
+                        const cand = buildPhotoCandidates(ap?.code || a.code, ap?.photoList && ap.photoList.length ? [ap.photoList[0]] : [], false);
                         const img = cand[0] || PLACEHOLDER_IMG;
                         return `<div class="cart-addon-row">
                           <span class="cart-addon-thumb"><img src="${escapeHtmlAttr(img)}" data-src-list="${escapeHtmlAttr(JSON.stringify(cand))}" data-src-idx="0" alt="${escapeHtmlAttr(ap?.name || a.code)}" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="window.__hjyImgFallback && window.__hjyImgFallback(this)"></span>
@@ -3209,7 +3209,7 @@ function debounce(fn, ms) {
                 ${pAddons.map((a) => {
                   const checked = checkedAddonKeys.has(normalizeCodeKey(a.code));
                   const normal = Number(a.product.price) || 0;
-                  const cand = buildPhotoCandidates(a.product.code, a.product.photoList && a.product.photoList.length ? [a.product.photoList[0]] : [], true);
+                  const cand = buildPhotoCandidates(a.product.code, a.product.photoList && a.product.photoList.length ? [a.product.photoList[0]] : [], false);
                   const addonImg = cand[0] || PLACEHOLDER_IMG;
                   return `<label class="product-addon-option${a.product.isOut ? " is-out" : ""}">
                     <input type="checkbox" data-addon-pick="${escapeHtmlAttr(a.code)}" data-addon-price="${escapeHtmlAttr(String(a.price))}" ${checked ? "checked" : ""} ${a.product.isOut ? "disabled" : ""} onchange="window.__hjyUpdateAddonTotal && window.__hjyUpdateAddonTotal(this)">

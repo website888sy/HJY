@@ -239,6 +239,7 @@ function debounce(fn, ms) {
         carriers: [],
         carrierNotes: new Map(),
         addonsMap: new Map(),
+        addonNotes: new Map(),
         branches: [],
       };
 
@@ -2868,6 +2869,7 @@ function debounce(fn, ms) {
         const favOn = isFavorite(p.code);
         const isHot = isHotCode(p.code);
         const priceRange = productPriceRange(p);
+        const priceText = productPriceRangeText(p);
         
         const allCodes = [p.code];
         if (Array.isArray(p.photoList)) {
@@ -2915,9 +2917,8 @@ function debounce(fn, ms) {
               ${showAbout1 ? `<p class="desc">${escapeHtml(p.about1)}</p>` : ""}
               ${showDis ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
-                <span class="price-now">${escapeHtml(priceRange.hasAddons ? `$${formatMoney(priceRange.min)} - $${formatMoney(priceRange.max)}` : `$${formatMoney(priceRange.min)}`)}</span>
+                <span class="price-now">${escapeHtml(priceText)}</span>
                 ${priceRange.hasAddons ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
-                ${priceRange.hasAddons ? `<span class="mini-note" style="font-weight:800">+ إضافات</span>` : ""}
               </div>
               <div class="actions">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3104,6 +3105,8 @@ function debounce(fn, ms) {
           .filter((a) => checkedAddonKeys.has(normalizeCodeKey(a.code)))
           .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
         const priceRange = productPriceRange(p);
+        const priceText = productPriceRangeText(p);
+        const addonNote = state.addonNotes.get(normalizeCodeKey(p.code)) || "";
         updateOGMeta(p);
         
         // Generate candidates combining all codes (main code + photoList)
@@ -3201,6 +3204,7 @@ function debounce(fn, ms) {
                 <b>إضافات المنتج</b>
                 <span class="product-addons-count">${pAddons.length} إضافة</span>
               </div>
+              ${addonNote ? `<div class="product-addons-note">${escapeHtml(addonNote)}</div>` : ""}
               <div class="product-addons-list">
                 ${pAddons.map((a) => {
                   const checked = checkedAddonKeys.has(normalizeCodeKey(a.code));
@@ -3271,7 +3275,7 @@ function debounce(fn, ms) {
               ${p.about2 ? `<div class="desc" style="font-size:14px;line-height:1.75;">${formatAboutTextPlain(p.about2)}</div>` : ""}
               ${disText ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
-                <span class="price-now">${escapeHtml(priceRange.hasAddons ? `$${formatMoney(priceRange.min)} - $${formatMoney(priceRange.max)}` : `$${formatMoney(priceRange.min)}`)}</span>
+                <span class="price-now">${escapeHtml(priceText)}</span>
                 ${priceRange.hasAddons ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
               </div>
               ${addonsHtml}
@@ -3392,8 +3396,10 @@ function debounce(fn, ms) {
         return String(text ?? "").split("\n").map((line) => {
           const m = line.match(/^موقع على الخريطة:\s*(https?:\/\/\S+)\s*$/i);
           if (m) {
-            const href = String(m[1]).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-            return `موقع على الخريطة: <a href="${href}">🗺️ اضغط لفتح الموقع</a>`;
+            const url = String(m[1]);
+            const href = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+            const visible = url.length <= 120 ? url : "🗺️ اضغط لفتح الموقع";
+            return `موقع على الخريطة: <a href="${href}">${telegramEscapeText(visible)}</a>`;
           }
           return telegramEscapeText(line);
         }).join("\n");
@@ -3454,17 +3460,8 @@ function debounce(fn, ms) {
       }
       function buildMapLink(details) {
         if (!details) return "";
-        // للشحن: الموقع المهم هو فرع/مركز الشحن حسب المحافظة.
-        if (details.shipType === "GOV") {
-          const q = [details.gov, details.shipCenter].filter(Boolean).join(" ").trim();
-          return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : "";
-        }
-        // للاستلام ضمن دمشق: GPS أولًا ثم العنوان المكتوب.
-        if (details.gpsLocation) return String(details.gpsLocation);
-        const q = [details.gov, details.locGeneral, details.locDetail].filter(Boolean).join(" ").trim();
-        return (details.locGeneral || details.locDetail) && q
-          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`
-          : "";
+        // حصرًا: رابط إحداثيات GPS فقط عند ضغط زر «ارسل موقعي».
+        return String(details.gpsLocation || "").trim();
       }
       function buildInvoiceText(details) {
         const lines = [];
@@ -3487,7 +3484,7 @@ function debounce(fn, ms) {
             lines.push(`نطاق الوقت المفضل: ${String(details.timeRange || "—")}`);
           }
         }
-        lines.push(`موقع على الخريطة: ${String(details.mapLink || "—")}`);
+        if (details.mapLink) lines.push(`موقع على الخريطة: ${String(details.mapLink)}`);
         lines.push(`الدفع: ${String(details.payCurrency || "—")}`);
         lines.push(`ملاحظات: ${String(details.notes || "—")}`);
         lines.push(``);
@@ -3697,6 +3694,7 @@ function debounce(fn, ms) {
         const cand = buildPhotoCandidates(p.code, p.photoList && p.photoList.length ? [p.photoList[0]] : [], true);
         const src = cand[0] || PLACEHOLDER_IMG;
         const priceRange = productPriceRange(p);
+        const priceText = productPriceRangeText(p);
         return `
           <article class="card" data-code="${escapeHtmlAttr(p.code)}" style="min-height:200px">
             <div class="thumb">
@@ -3716,7 +3714,7 @@ function debounce(fn, ms) {
             <div class="card-body" style="gap:6px">
               <p class="name">${escapeHtml(p.name)}</p>
               <div class="prices">
-                <span class="price-now">${escapeHtml(priceRange.hasAddons ? `$${formatMoney(priceRange.min)} - $${formatMoney(priceRange.max)}` : `$${formatMoney(priceRange.min)}`)}</span>
+                <span class="price-now">${escapeHtml(priceText)}</span>
               </div>
               <div class="actions" style="margin-top:2px">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3992,6 +3990,22 @@ function debounce(fn, ms) {
           }
         } catch {}
       }
+      async function loadAddonNotes() {
+        state.addonNotes = new Map();
+        try {
+          const res = await fetchTextCached("data/addon_notes.csv", 60 * 1000);
+          if (!res || !res.text) return;
+          const lines = String(res.text).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+          for (const line of lines) {
+            const idx = line.indexOf(";");
+            if (idx < 0) continue;
+            const base = line.slice(0, idx).trim();
+            const note = line.slice(idx + 1).trim();
+            if (!base || /^base_?code$/i.test(base) || !note) continue;
+            state.addonNotes.set(normalizeCodeKey(base), note);
+          }
+        } catch {}
+      }
       function productAddons(code) {
         const list = state.addonsMap.get(normalizeCodeKey(code)) || [];
         const out = [];
@@ -4015,7 +4029,7 @@ function debounce(fn, ms) {
       function productPriceRangeText(p) {
         const r = productPriceRange(p);
         if (!r.hasAddons) return `$${formatMoney(r.min)}`;
-        return `$${formatMoney(r.min)} - $${formatMoney(r.max)}`;
+        return `${formatMoney(r.min)}-${formatMoney(r.max)}$`;
       }
       async function loadProducts() {
         const baseText = "جاري تحميل المنتجات , انتظر قليلاً";
@@ -4092,6 +4106,7 @@ function debounce(fn, ms) {
           }
           state.allProducts = Array.from(productsByCode.values());
           await loadAddons();
+          await loadAddonNotes();
           renderCategoryPills();
           stillLoading = false;
           clearTimeout(slowTimer);
@@ -5809,6 +5824,7 @@ function debounce(fn, ms) {
         const locGeneralInput = document.getElementById("locGeneralInput");
         if (sendLocationBtn) {
           sendLocationBtn.addEventListener("click", () => {
+            window.__hjyGpsLocation = "";
             if (!navigator.geolocation) {
               locationStatusText.textContent = "المتصفح الخاص بك لا يدعم تحديد الموقع.";
               locationStatusText.style.color = "red";
@@ -5951,6 +5967,11 @@ function debounce(fn, ms) {
             state.cart.clear();
             saveCart();
             renderCart();
+            window.__hjyGpsLocation = "";
+            if (locationStatusText) {
+              locationStatusText.textContent = "";
+              locationStatusText.style.color = "";
+            }
           } catch (err) {
             els.confirmOrderBtn.disabled = false;
             els.confirmOrderBtn.textContent = "إعادة إرسال الطلب";

@@ -599,6 +599,8 @@ const App = {
   globalIndex: null,  // Map lower(code) -> { code, name, price, about1, photo, csv }
   addons: [],         // [{ base_code, addon_code, addon_price, sort }]
   addonsLoaded: false,
+  addonNotes: new Map(), // normalized base code -> note
+  addonNotesLoaded: false,
   otherCsvDrafts: {}, // path -> csv text for CSVs modified by move/copy (pending publish)
   currentCsvDirty: false, // true when the currently-open CSV's products were edited
   categoriesDirty: false, // true only when categories.csv was actually changed
@@ -754,6 +756,38 @@ const App = {
     this.addonsLoaded = true;
     return out;
   },
+  async loadAddonNotes(force = false) {
+    if (this.addonNotesLoaded && !force) return this.addonNotes;
+    let raw = '';
+    try { raw = String((await this.getCsvText('data/addon_notes.csv')) || ''); } catch {}
+    const map = new Map();
+    for (const line of raw.split(/\r?\n/)) {
+      const s = line.trim();
+      if (!s || s.startsWith('#')) continue;
+      const idx = s.indexOf(';');
+      if (idx < 0) continue;
+      const base = s.slice(0, idx).trim();
+      const note = s.slice(idx + 1).trim();
+      if (!base || /^base_?code$/i.test(base) || !note) continue;
+      map.set(String(base).trim().toLowerCase(), note);
+    }
+    this.addonNotes = map;
+    this.addonNotesLoaded = true;
+    return map;
+  },
+  addonNoteFor(code) {
+    return this.addonNotes.get(String(code || '').trim().toLowerCase()) || '';
+  },
+  saveAddonNotes() {
+    const rows = ['base_code;note'];
+    for (const [base, note] of (this.addonNotes || new Map())) {
+      const n = String(note ?? '').replace(/\r?\n/g, ' ').trim();
+      if (base && n) rows.push(`${base};${n}`);
+    }
+    this.otherCsvDrafts['data/addon_notes.csv'] = rows.join('\n') + '\n';
+    this.markDirty();
+    this.persistPendingNow();
+  },
   addonsForBase(code) {
     const key = String(code || '').trim().toLowerCase();
     return (this.addons || [])
@@ -799,6 +833,11 @@ const App = {
       if (String(a.addon_code || '').trim().toLowerCase() === oldKey) { a.addon_code = fresh; changed = true; }
     }
     if (changed) this.saveAddons();
+    if (this.addonNotes && this.addonNotes.has(oldKey)) {
+      this.addonNotes.set(fresh.toLowerCase(), this.addonNotes.get(oldKey));
+      this.addonNotes.delete(oldKey);
+      this.saveAddonNotes();
+    }
   },
   removeCodeFromAddons(code) {
     const key = String(code || '').trim().toLowerCase();
@@ -806,6 +845,7 @@ const App = {
     const before = (this.addons || []).length;
     this.addons = (this.addons || []).filter((a) => String(a.base_code || '').trim().toLowerCase() !== key && String(a.addon_code || '').trim().toLowerCase() !== key);
     if (this.addons.length !== before) this.saveAddons();
+    if (this.addonNotes && this.addonNotes.delete(key)) this.saveAddonNotes();
   },
 
   /* ---------- PHOTO MANIFEST SYNC ---------- */
@@ -864,6 +904,7 @@ const App = {
     await this.updateCsvIndex(basename, 'remove');
     if (removedCodes.length) {
       await this.loadAddons().catch(() => {});
+      await this.loadAddonNotes().catch(() => {});
       for (const c of removedCodes) this.removeCodeFromAddons(c);
     }
     if (uniquePhotos.length) await this.syncPhotoManifests();
@@ -955,6 +996,7 @@ const App = {
       });
       this.loadPhotoIndex();
       this.loadAddons().catch(() => {});
+      this.loadAddonNotes().catch(() => {});
     }
     LocalSync.init();
     Products.applyPricesVisibility();
@@ -2046,6 +2088,8 @@ const App = {
     if (this.currentCsv) { try { await this.loadCsv(this.currentCsv); } catch {} }
     this.addonsLoaded = false;
     try { await this.loadAddons(true); } catch {}
+    this.addonNotesLoaded = false;
+    try { await this.loadAddonNotes(true); } catch {}
     return okN;
   },
 };
@@ -2797,7 +2841,7 @@ const LocalSync = {
     for (const [path, txt] of Object.entries(App.otherCsvDrafts || {})) {
       // data/ files (categories + SubcategoriesA/B + legacy) are re-derived below,
       // except add-ons which live in their own independent file.
-      if (path === 'data/addons.csv') { files.push({ path, content: txt }); continue; }
+      if (path === 'data/addons.csv' || path === 'data/addon_notes.csv') { files.push({ path, content: txt }); continue; }
       if (path !== App.currentCsv && !String(path).startsWith('data/')) files.push({ path, content: txt });
     }
     // only (re)write the category-derived files when categories are actually loaded
@@ -3332,8 +3376,8 @@ const Products = {
           this.renderTable(); return;
         }
         p.code = newCode;
-        if (App.addonsLoaded) App.renameCodeInAddons(oldCode, newCode);
-        else App.loadAddons().then(() => App.renameCodeInAddons(oldCode, newCode)).catch(() => {});
+        if (App.addonsLoaded && App.addonNotesLoaded) App.renameCodeInAddons(oldCode, newCode);
+        else Promise.all([App.loadAddons(), App.loadAddonNotes()]).then(() => App.renameCodeInAddons(oldCode, newCode)).catch(() => {});
         // keep photo references working + update categories references
         App.categories.forEach(col => {
           col.codes = col.codes.map(c => (String(c).trim() === oldCode ? newCode : c));
@@ -3471,6 +3515,7 @@ const Products = {
     if (App.photoIndexMap == null) await App.loadPhotoIndex();
     await App.ensureSubcategories();
     await App.loadAddons();
+    await App.loadAddonNotes();
     if (!App.globalIndex) { try { await App.buildGlobalIndex(); } catch {} }
     const p = index >= 0 ? App.products[index] : { code:'', name:'', about1:'', about2:'', price:'', h:'', p:'', photo:'', dis:'' };
     $('f_code').value = p.code || '';
@@ -3495,6 +3540,7 @@ const Products = {
     }
     $('f_photo').value = photoVal;
     this.addonDraft = App.addonsForBase(p.code).map((a) => ({ addon_code: a.addon_code, addon_price: Number(a.addon_price) || 0 }));
+    if ($('f_addon_note')) $('f_addon_note').value = App.addonNoteFor(p.code) || '';
     const addonSearch = $('addonSearchInput');
     if (addonSearch) addonSearch.value = '';
     this.renderAddonSelected();
@@ -4011,6 +4057,19 @@ const Products = {
           valid.push({ addon_code: addon, addon_price: Math.max(0, Number(r?.addon_price) || 0) });
         }
         try { App.setAddonsForBase(code, valid); } catch {}
+      }
+    }
+    // Optional note shown under the add-ons title on the product page.
+    const addonNoteVal = String($('f_addon_note')?.value || '').replace(/\r?\n/g, ' ').trim();
+    const oldNoteKey = String(prevCode || '').trim().toLowerCase();
+    const newNoteKey = String(code || '').trim().toLowerCase();
+    const oldNoteVal = App.addonNoteFor(prevCode);
+    if (codeChanged || addonNoteVal !== oldNoteVal) {
+      if (codeChanged) App.addonNotes.delete(oldNoteKey);
+      if (addonNoteVal) App.addonNotes.set(newNoteKey, addonNoteVal);
+      else App.addonNotes.delete(newNoteKey);
+      if (codeChanged || oldNoteVal || addonNoteVal || App.otherCsvDrafts['data/addon_notes.csv']) {
+        try { App.saveAddonNotes(); } catch {}
       }
     }
     this.closeEditor();

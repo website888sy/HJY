@@ -761,11 +761,12 @@ body.prices-hidden .table-wrap tbody td:nth-child(7) { display: none; }
 /* Add-on thumbnails + narrow-screen safety */
 .addon-selected-row, .addon-picker-row { min-width: 0; }
 .addon-thumb {
-  flex: none; width: 36px; height: 36px; border-radius: 7px; overflow: hidden;
+  flex: none; width: 52px; height: 52px; border-radius: 9px; overflow: hidden;
   border: 1px solid #eef2f7; background: #fff; display: grid; place-items: center;
 }
-.addon-picker-row .addon-thumb { width: 30px; height: 30px; }
+.addon-picker-row .addon-thumb { width: 40px; height: 40px; }
 .addon-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#f_addon_note { font-size: 12px; line-height: 1.6; }
 .addon-selected-main, .addon-picker-main { min-width: 0; }
 @media (max-width: 640px) {
   .addon-selected-row { flex-wrap: wrap; }

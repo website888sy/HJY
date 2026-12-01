@@ -32,7 +32,7 @@
     }
   }
 </script>
-<link rel="stylesheet" href="css/admin.css?v=40">
+<link rel="stylesheet" href="css/admin.css?v=42">
 </head>
 <body>
 
@@ -482,23 +482,6 @@
           <label class="field-label">أسماء الملفات النهائية <span class="sub">(مفصولة بفاصلة)</span></label>
           <input id="f_photo" type="text" dir="ltr" class="input font-mono text-left" placeholder="مثال: CODE, CODE-1, CODE-2">
         </div>
-      </div>
-
-      <!-- Product add-ons -->
-      <div class="fsection m-sky" id="addonsSection">
-        <div class="fsection-title"><span class="bar"></span>إضافات المنتج <span class="sub" style="text-transform:none">(سعر خاص عند الشراء مع هذا المنتج)</span></div>
-        <div class="hint" style="margin-top:0">
-          اختر أي منتجات من أي ملف لتظهر كإضافات مع المنتج الأساسي. الإضافة تُحسب مرة واحدة فقط مع المنتج، ولا يمكن أن تكون للإضافة إضافات أخرى.
-        </div>
-        <div class="mt-2">
-          <label class="field-label">ملاحظة تظهر تحت عنوان «إضافات المنتج» في الموقع <span class="sub">(اختياري)</span></label>
-          <textarea id="f_addon_note" class="input" rows="2" placeholder="مثال: جميع الإضافات أصلية ومضمونة..." style="resize:vertical;min-height:56px"></textarea>
-        </div>
-        <div id="addonSelectedList" class="addon-selected-list"></div>
-        <div class="addon-search-box">
-          <input id="addonSearchInput" class="input" placeholder="ابحث عن منتج لإضافته (كود أو اسم)..." oninput="Products.renderAddonPicker()">
-        </div>
-        <div id="addonPickerList" class="addon-picker-list"></div>
       </div>
 
     </div>
@@ -1198,6 +1181,6 @@
     el.style.height = Math.max(66, el.scrollHeight) + 'px';
   }
 </script>
-<script src="js/admin.js?v=40"></script>
+<script src="js/admin.js?v=42"></script>
 </body>
 </html>

@@ -32,7 +32,7 @@
     }
   }
 </script>
-<link rel="stylesheet" href="css/admin.css?v=42">
+<link rel="stylesheet" href="css/admin.css?v=43">
 </head>
 <body>
 
@@ -131,7 +131,7 @@
 <!-- ============ LOCAL SYNC BANNER ============ -->
 <div id="localSyncBanner" class="local-sync-banner" style="display:none">
   <div style="flex:1">
-    <b>المزامنة المحلية</b> — لكتابة كل تعديل (CSV + صور) تلقائياً في مجلد مشروعك المحلي، اضغط "ربط مجلد" واختر مجلد <span dir="ltr">HJY-LAB-WEB</span> مرة واحدة (يُطلب الإذن من المتصفح مرة واحدة فقط، ثم تصبح تلقائية).
+    <b>المزامنة المحلية</b> — لكتابة كل تعديل (CSV + صور) تلقائياً في مجلد مشروعك المحلي، اضغط "ربط مجلد" واختر مجلد <span dir="ltr">HJY-LAB-WEB</span> مرة أولى (يُطلب الإذن من المتصفح مرة أولى فقط، ثم تصبح تلقائية).
   </div>
   <button onclick="LocalSync.pickDir()">ربط مجلد المشروع</button>
   <button onclick="document.getElementById('localSyncBanner').style.display='none'" style="background:transparent;color:#9a3412;border:0;font-size:20px;cursor:pointer">&times;</button>
@@ -638,7 +638,7 @@
           <button onclick="LocalSync.clearDir()" class="btn btn-ghost flex-1">فك الارتباط</button>
         </div>
         <div id="localSyncStatus" class="text-xs font-bold mt-2 text-slate-500">غير مرتبط</div>
-        <div class="hint">يتطلب Chrome/Edge. ستُطلب إذن الوصول للمجلد مرة واحدة.</div>
+        <div class="hint">يتطلب Chrome/Edge. ستُطلب إذن الوصول للمجلد مرة أولى.</div>
       </div>
 
       <hr class="border-slate-200">
@@ -1181,6 +1181,6 @@
     el.style.height = Math.max(66, el.scrollHeight) + 'px';
   }
 </script>
-<script src="js/admin.js?v=42"></script>
+<script src="js/admin.js?v=43"></script>
 </body>
 </html>

@@ -597,10 +597,6 @@ const App = {
   remoteOnlyCsvFiles: new Set(), // CSV موجود على GitHub فقط (لا يوجد محلياً)
   csvStats: {},       // basename -> { count, loaded }
   globalIndex: null,  // Map lower(code) -> { code, name, price, about1, photo, csv }
-  addons: [],         // [{ base_code, addon_code, addon_price, sort }]
-  addonsLoaded: false,
-  addonNotes: new Map(), // normalized base code -> note
-  addonNotesLoaded: false,
   otherCsvDrafts: {}, // path -> csv text for CSVs modified by move/copy (pending publish)
   currentCsvDirty: false, // true when the currently-open CSV's products were edited
   categoriesDirty: false, // true only when categories.csv was actually changed
@@ -730,124 +726,6 @@ const App = {
     return map;
   },
 
-  /* ---------- PRODUCT ADD-ONS (data/addons.csv) ---------- */
-  async loadAddons(force = false) {
-    if (this.addonsLoaded && !force) return this.addons;
-    let raw = '';
-    try { raw = String((await this.getCsvText('data/addons.csv')) || ''); } catch {}
-    const out = [];
-    for (const line of raw.split(/\r?\n/)) {
-      const s = line.trim();
-      if (!s || s.startsWith('#')) continue;
-      const parts = s.split(';').map((x) => x.trim());
-      if (!parts.length || /^base_?code$/i.test(parts[0])) continue;
-      if (parts.length < 3) continue;
-      const base = parts[0];
-      const addon = parts[1];
-      if (!base || !addon) continue;
-      out.push({
-        base_code: base,
-        addon_code: addon,
-        addon_price: Math.max(0, Number(parts[2]) || 0),
-        sort: Number(parts[3]) || out.length,
-      });
-    }
-    this.addons = out;
-    this.addonsLoaded = true;
-    return out;
-  },
-  async loadAddonNotes(force = false) {
-    if (this.addonNotesLoaded && !force) return this.addonNotes;
-    let raw = '';
-    try { raw = String((await this.getCsvText('data/addon_notes.csv')) || ''); } catch {}
-    const map = new Map();
-    for (const line of raw.split(/\r?\n/)) {
-      const s = line.trim();
-      if (!s || s.startsWith('#')) continue;
-      const idx = s.indexOf(';');
-      if (idx < 0) continue;
-      const base = s.slice(0, idx).trim();
-      const note = s.slice(idx + 1).trim();
-      if (!base || /^base_?code$/i.test(base) || !note) continue;
-      map.set(String(base).trim().toLowerCase(), note);
-    }
-    this.addonNotes = map;
-    this.addonNotesLoaded = true;
-    return map;
-  },
-  addonNoteFor(code) {
-    return this.addonNotes.get(String(code || '').trim().toLowerCase()) || '';
-  },
-  saveAddonNotes() {
-    const rows = ['base_code;note'];
-    for (const [base, note] of (this.addonNotes || new Map())) {
-      const n = String(note ?? '').replace(/\r?\n/g, ' ').trim();
-      if (base && n) rows.push(`${base};${n}`);
-    }
-    this.otherCsvDrafts['data/addon_notes.csv'] = rows.join('\n') + '\n';
-    this.markDirty();
-    this.persistPendingNow();
-  },
-  addonsForBase(code) {
-    const key = String(code || '').trim().toLowerCase();
-    return (this.addons || [])
-      .filter((a) => String(a.base_code || '').trim().toLowerCase() === key)
-      .sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0));
-  },
-  saveAddons() {
-    const lines = ['base_code;addon_code;addon_price;sort'];
-    (this.addons || []).forEach((a, i) => {
-      lines.push([a.base_code, a.addon_code, Number(a.addon_price) || 0, Number.isFinite(Number(a.sort)) ? Number(a.sort) : i].map(csvCell).join(';'));
-    });
-    this.otherCsvDrafts['data/addons.csv'] = lines.join('\n') + '\n';
-    this.markDirty();
-    this.persistPendingNow();
-  },
-  setAddonsForBase(code, rows) {
-    const key = String(code || '').trim().toLowerCase();
-    this.addons = (this.addons || []).filter((a) => String(a.base_code || '').trim().toLowerCase() !== key);
-    const clean = [];
-    const seen = new Set();
-    (Array.isArray(rows) ? rows : []).forEach((r, i) => {
-      const addon = String(r?.addon_code || '').trim();
-      const k = addon.toLowerCase();
-      if (!addon || seen.has(k) || k === key) return;
-      seen.add(k);
-      clean.push({
-        base_code: String(code || '').trim(),
-        addon_code: addon,
-        addon_price: Math.max(0, Number(r?.addon_price) || 0),
-        sort: i,
-      });
-    });
-    this.addons.push(...clean);
-    this.saveAddons();
-  },
-  renameCodeInAddons(oldCode, newCode) {
-    const oldKey = String(oldCode || '').trim().toLowerCase();
-    const fresh = String(newCode || '').trim();
-    if (!oldKey || !fresh || oldKey === fresh.toLowerCase()) return;
-    let changed = false;
-    for (const a of (this.addons || [])) {
-      if (String(a.base_code || '').trim().toLowerCase() === oldKey) { a.base_code = fresh; changed = true; }
-      if (String(a.addon_code || '').trim().toLowerCase() === oldKey) { a.addon_code = fresh; changed = true; }
-    }
-    if (changed) this.saveAddons();
-    if (this.addonNotes && this.addonNotes.has(oldKey)) {
-      this.addonNotes.set(fresh.toLowerCase(), this.addonNotes.get(oldKey));
-      this.addonNotes.delete(oldKey);
-      this.saveAddonNotes();
-    }
-  },
-  removeCodeFromAddons(code) {
-    const key = String(code || '').trim().toLowerCase();
-    if (!key) return;
-    const before = (this.addons || []).length;
-    this.addons = (this.addons || []).filter((a) => String(a.base_code || '').trim().toLowerCase() !== key && String(a.addon_code || '').trim().toLowerCase() !== key);
-    if (this.addons.length !== before) this.saveAddons();
-    if (this.addonNotes && this.addonNotes.delete(key)) this.saveAddonNotes();
-  },
-
   /* ---------- PHOTO MANIFEST SYNC ---------- */
   async syncPhotoManifests() {
     let ok = true;
@@ -894,19 +772,9 @@ const App = {
       await GH.deleteFile(ph);
       if (LocalSync.isActive()) await LocalSync.deleteFile(ph);
     }
-    let removedCodes = [];
-    try {
-      const raw = await this.getCsvText(path);
-      if (raw) removedCodes = smartParseCsv(raw).map((p) => String(p.code || '').trim()).filter(Boolean);
-    } catch {}
     await GH.deleteFile(path);
     if (LocalSync.isActive()) await LocalSync.deleteFile(path);
     await this.updateCsvIndex(basename, 'remove');
-    if (removedCodes.length) {
-      await this.loadAddons().catch(() => {});
-      await this.loadAddonNotes().catch(() => {});
-      for (const c of removedCodes) this.removeCodeFromAddons(c);
-    }
     if (uniquePhotos.length) await this.syncPhotoManifests();
     delete this.otherCsvDrafts[path];
     this.persistPendingNow();
@@ -981,6 +849,12 @@ const App = {
     this.applyFontSize(localStorage.getItem('hjy_admin_font') || 'md');
     // restore drafts from a previous session (survives closing/reopening the app)
     const restored = this.restorePending();
+    // Legacy cleanup: remove staged add-on drafts from older versions.
+    if (this.otherCsvDrafts && (this.otherCsvDrafts['data/addons.csv'] || this.otherCsvDrafts['data/addon_notes.csv'])) {
+      delete this.otherCsvDrafts['data/addons.csv'];
+      delete this.otherCsvDrafts['data/addon_notes.csv'];
+      this.persistPendingNow();
+    }
     Sidebar.init();
     if (this.hasProductsUI()) {
       this.refreshCsvList().then(async () => {
@@ -995,8 +869,6 @@ const App = {
         try { CatView.refresh(); } catch {}
       });
       this.loadPhotoIndex();
-      this.loadAddons().catch(() => {});
-      this.loadAddonNotes().catch(() => {});
     }
     LocalSync.init();
     Products.applyPricesVisibility();
@@ -2086,10 +1958,6 @@ const App = {
 
     // reload the current CSV so the admin reflects the pulled data
     if (this.currentCsv) { try { await this.loadCsv(this.currentCsv); } catch {} }
-    this.addonsLoaded = false;
-    try { await this.loadAddons(true); } catch {}
-    this.addonNotesLoaded = false;
-    try { await this.loadAddonNotes(true); } catch {}
     return okN;
   },
 };
@@ -2839,9 +2707,7 @@ const LocalSync = {
     const files = [];
     if (App.currentCsv) files.push({ path: App.currentCsv, content: App.buildCsvFromProducts() });
     for (const [path, txt] of Object.entries(App.otherCsvDrafts || {})) {
-      // data/ files (categories + SubcategoriesA/B + legacy) are re-derived below,
-      // except add-ons which live in their own independent file.
-      if (path === 'data/addons.csv' || path === 'data/addon_notes.csv') { files.push({ path, content: txt }); continue; }
+      // data/ files (categories + SubcategoriesA/B + legacy) are re-derived below
       if (path !== App.currentCsv && !String(path).startsWith('data/')) files.push({ path, content: txt });
     }
     // only (re)write the category-derived files when categories are actually loaded
@@ -3194,8 +3060,6 @@ const Products = {
       }
       App.categories.forEach(col => { col.codes = col.codes.filter(c => c !== code); });
       App.removeCodeFromAllSubcats(code);
-      if (App.addonsLoaded) App.removeCodeFromAddons(code);
-      else App.loadAddons().then(() => App.removeCodeFromAddons(code)).catch(() => {});
     });
     App.currentCsvDirty = true;
     App.categoriesDirty = true;
@@ -3376,8 +3240,6 @@ const Products = {
           this.renderTable(); return;
         }
         p.code = newCode;
-        if (App.addonsLoaded && App.addonNotesLoaded) App.renameCodeInAddons(oldCode, newCode);
-        else Promise.all([App.loadAddons(), App.loadAddonNotes()]).then(() => App.renameCodeInAddons(oldCode, newCode)).catch(() => {});
         // keep photo references working + update categories references
         App.categories.forEach(col => {
           col.codes = col.codes.map(c => (String(c).trim() === oldCode ? newCode : c));
@@ -3510,12 +3372,9 @@ const Products = {
     this.disRules = [];
     this.disNote = '';
     this.tempPhotos = [];
-    this.addonDraft = [];
     $('productModalTitle').textContent = index < 0 ? 'إضافة منتج جديد' : 'تعديل المنتج';
     if (App.photoIndexMap == null) await App.loadPhotoIndex();
     await App.ensureSubcategories();
-    await App.loadAddons();
-    await App.loadAddonNotes();
     if (!App.globalIndex) { try { await App.buildGlobalIndex(); } catch {} }
     const p = index >= 0 ? App.products[index] : { code:'', name:'', about1:'', about2:'', price:'', h:'', p:'', photo:'', dis:'' };
     $('f_code').value = p.code || '';
@@ -3539,12 +3398,6 @@ const Products = {
       }
     }
     $('f_photo').value = photoVal;
-    this.addonDraft = App.addonsForBase(p.code).map((a) => ({ addon_code: a.addon_code, addon_price: Number(a.addon_price) || 0 }));
-    if ($('f_addon_note')) $('f_addon_note').value = App.addonNoteFor(p.code) || '';
-    const addonSearch = $('addonSearchInput');
-    if (addonSearch) addonSearch.value = '';
-    this.renderAddonSelected();
-    this.renderAddonPicker();
     // Checkboxes from categories
     const catCodes = (name) => App.categories.find(c => c.name === name)?.codes || [];
     const colOut = catCodes('منتهي كمية');
@@ -3863,105 +3716,6 @@ const Products = {
     return null;
   },
 
-  /* ---------- PRODUCT ADD-ONS UI ---------- */
-  renderAddonSelected() {
-    const box = $('addonSelectedList');
-    if (!box) return;
-    const rows = this.addonDraft || [];
-    if (!rows.length) {
-      box.innerHTML = '<div class="addon-empty">لم تُضف أي إضافات لهذا المنتج بعد.</div>';
-      return;
-    }
-    box.innerHTML = rows.map((r, i) => {
-      const info = App.globalIndex ? App.globalIndex.get(String(r.addon_code || '').toLowerCase()) : null;
-      const name = info?.name || r.addon_code;
-      const normal = Number(info?.price) || 0;
-      const cand = genPhotoCandidates(r.addon_code, info?.photo || '', 0);
-      const img = cand[0] || NO_IMG_SVG;
-      return `<div class="addon-selected-row">
-        <span class="addon-thumb"><img src="${esc(img)}" alt="${esc(name)}" loading="eager" decoding="async" onerror="this.onerror=null;this.src=window.NO_IMG_SVG"></span>
-        <div class="addon-selected-main">
-          <b>${esc(name)}</b>
-          <small>${esc(r.addon_code)}${normal ? ` • السعر الأصلي $${nf(normal)}` : ''}</small>
-        </div>
-        <div class="addon-selected-price">
-          <input type="number" min="0" step="0.01" class="input" value="${Number(r.addon_price) || 0}" oninput="Products.updateAddonPrice(${i}, this.value)" title="سعر الإضافة مع المنتج">
-        </div>
-        <button type="button" class="addon-mini-btn" onclick="Products.moveAddon(${i}, -1)" title="أعلى">↑</button>
-        <button type="button" class="addon-mini-btn" onclick="Products.moveAddon(${i}, 1)" title="أسفل">↓</button>
-        <button type="button" class="addon-mini-btn danger" onclick="Products.removeAddon(${i})" title="حذف الإضافة">×</button>
-      </div>`;
-    }).join('');
-  },
-  renderAddonPicker() {
-    const box = $('addonPickerList');
-    if (!box) return;
-    const q = String($('addonSearchInput')?.value || '').trim().toLowerCase();
-    const baseCode = String($('f_code')?.value || '').trim().toLowerCase();
-    const selected = new Set((this.addonDraft || []).map((r) => String(r.addon_code || '').toLowerCase()));
-    let items = App.globalIndex ? Array.from(App.globalIndex.values()) : [];
-    items = items.filter((p) => {
-      const key = String(p.code || '').toLowerCase();
-      if (!key || key === baseCode) return false;
-      if (!selected.has(key) && App.addonsForBase(p.code).length) return false;
-      if (q && !`${p.code} ${p.name}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-    items = items.slice(0, 80);
-    if (!items.length) {
-      box.innerHTML = '<div class="addon-empty">لا توجد منتجات مطابقة قابلة للإضافة.</div>';
-      return;
-    }
-    box.innerHTML = items.map((p) => {
-      const key = String(p.code || '').toLowerCase();
-      const cand = genPhotoCandidates(p.code, p.photo || '', 0);
-      const img = cand[0] || NO_IMG_SVG;
-      return `<label class="addon-picker-row">
-        <input type="checkbox" ${selected.has(key) ? 'checked' : ''} onchange="Products.toggleAddon('${esc(p.code)}', this.checked)">
-        <span class="addon-thumb"><img src="${esc(img)}" alt="${esc(p.name || p.code)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=window.NO_IMG_SVG"></span>
-        <span class="addon-picker-main"><b>${esc(p.name || p.code)}</b><small>${esc(p.code)}</small></span>
-        <span class="addon-picker-price">$${nf(p.price)}</span>
-      </label>`;
-    }).join('');
-  },
-  toggleAddon(code, checked) {
-    const key = String(code || '').trim().toLowerCase();
-    if (!key) return;
-    if (checked) {
-      const info = App.globalIndex ? App.globalIndex.get(key) : null;
-      if (!info) return;
-      if (App.addonsForBase(info.code).length) {
-        toast('هذا المنتج له إضافاته الخاصة، لا يمكن إضافته كإضافة (منع التداخل)', false);
-        this.renderAddonPicker();
-        return;
-      }
-      if (!(this.addonDraft || []).some((r) => String(r.addon_code).toLowerCase() === key)) {
-        this.addonDraft.push({ addon_code: info.code, addon_price: Number(info.price) || 0 });
-      }
-    } else {
-      this.addonDraft = (this.addonDraft || []).filter((r) => String(r.addon_code).toLowerCase() !== key);
-    }
-    this.renderAddonSelected();
-    this.renderAddonPicker();
-  },
-  updateAddonPrice(i, value) {
-    if (!this.addonDraft || !this.addonDraft[i]) return;
-    this.addonDraft[i].addon_price = Number(value) || 0;
-  },
-  removeAddon(i) {
-    if (!this.addonDraft || !this.addonDraft[i]) return;
-    this.addonDraft.splice(i, 1);
-    this.renderAddonSelected();
-    this.renderAddonPicker();
-  },
-  moveAddon(i, dir) {
-    const rows = this.addonDraft || [];
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= rows.length) return;
-    [rows[i], rows[j]] = [rows[j], rows[i]];
-    this.renderAddonSelected();
-  },
-
   /* ---------- SAVE / DELETE ---------- */
   async saveEditor() {
     const code = String($('f_code').value || '').trim().toUpperCase();
@@ -4037,41 +3791,6 @@ const Products = {
       try { URL.revokeObjectURL(ph.preview); } catch {}
     }
     this.tempPhotos = [];
-    // Add-ons are stored in a separate file: data/addons.csv
-    if (codeChanged) {
-      try { App.renameCodeInAddons(prevCode, code); } catch {}
-    }
-    if (Array.isArray(this.addonDraft)) {
-      const hadAddons = App.addonsForBase(prevCode).length > 0 || App.addonsForBase(code).length > 0;
-      if (!this.addonDraft.length && !hadAddons) {
-        // nothing to change; avoid staging an empty add-ons file unnecessarily
-      } else {
-        const valid = [];
-        const seenAddons = new Set();
-        for (const r of this.addonDraft) {
-          const addon = String(r?.addon_code || '').trim();
-          const key = addon.toLowerCase();
-          if (!addon || key === code.toLowerCase() || seenAddons.has(key)) continue;
-          if (App.addonsForBase(addon).length) continue; // no nested add-ons
-          seenAddons.add(key);
-          valid.push({ addon_code: addon, addon_price: Math.max(0, Number(r?.addon_price) || 0) });
-        }
-        try { App.setAddonsForBase(code, valid); } catch {}
-      }
-    }
-    // Optional note shown under the add-ons title on the product page.
-    const addonNoteVal = String($('f_addon_note')?.value || '').replace(/\r?\n/g, ' ').trim();
-    const oldNoteKey = String(prevCode || '').trim().toLowerCase();
-    const newNoteKey = String(code || '').trim().toLowerCase();
-    const oldNoteVal = App.addonNoteFor(prevCode);
-    if (codeChanged || addonNoteVal !== oldNoteVal) {
-      if (codeChanged) App.addonNotes.delete(oldNoteKey);
-      if (addonNoteVal) App.addonNotes.set(newNoteKey, addonNoteVal);
-      else App.addonNotes.delete(newNoteKey);
-      if (codeChanged || oldNoteVal || addonNoteVal || App.otherCsvDrafts['data/addon_notes.csv']) {
-        try { App.saveAddonNotes(); } catch {}
-      }
-    }
     this.closeEditor();
     this.renderTable();
     App.markDirty();
@@ -4091,8 +3810,6 @@ const Products = {
     // Also remove from all categories + subcategories
     App.categories.forEach(col => { col.codes = col.codes.filter(c => c !== code); });
     App.removeCodeFromAllSubcats(code);
-    if (App.addonsLoaded) App.removeCodeFromAddons(code);
-    else App.loadAddons().then(() => App.removeCodeFromAddons(code)).catch(() => {});
     App.categoriesDirty = true;
     App.subcatsDirty = true;
     App.currentCsvDirty = true;

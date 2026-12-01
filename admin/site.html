@@ -21,7 +21,7 @@
     theme: { extend: { colors: { primary: '#4f46e5', primaryDark: '#4338ca', accent: '#f59e0b', danger: '#e11d48', success: '#10b981' } } }
   }
 </script>
-<link rel="stylesheet" href="css/admin.css?v=42">
+<link rel="stylesheet" href="css/admin.css?v=43">
 <style>
   .site-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }
   .site-card { text-align:right; cursor:pointer; border:1px solid var(--border); background:#fff; border-radius:16px; padding:18px; display:flex; gap:12px; align-items:flex-start; transition:all .15s ease; box-shadow:0 1px 2px rgba(0,0,0,.04); }
@@ -39,7 +39,7 @@
 
     <div id="localSyncBanner" class="local-sync-banner" style="display:none">
       <div style="flex:1">
-        <b>المزامنة المحلية</b> — لكتابة كل تعديل (نصوص + صور + CSV) تلقائياً في مجلد مشروعك المحلي، اضغط "ربط مجلد" واختر مجلد <span dir="ltr">HJY-LAB-WEB</span> مرة واحدة.
+        <b>المزامنة المحلية</b> — لكتابة كل تعديل (نصوص + صور + CSV) تلقائياً في مجلد مشروعك المحلي، اضغط "ربط مجلد" واختر مجلد <span dir="ltr">HJY-LAB-WEB</span> مرة أولى.
       </div>
       <button onclick="LocalSync.pickDir()">ربط مجلد المشروع</button>
       <button onclick="document.getElementById('localSyncBanner').style.display='none'" style="background:transparent;color:#9a3412;border:0;font-size:20px;cursor:pointer">&times;</button>
@@ -292,7 +292,7 @@
               <button onclick="LocalSync.clearDir()" class="btn btn-ghost flex-1">فك الارتباط</button>
             </div>
             <div id="localSyncStatus" class="text-xs font-bold mt-2 text-slate-500">غير مرتبط</div>
-            <div class="hint">يتطلب Chrome/Edge. ستُطلب إذن الوصول للمجلد مرة واحدة.</div>
+            <div class="hint">يتطلب Chrome/Edge. ستُطلب إذن الوصول للمجلد مرة أولى.</div>
           </div>
           <hr class="border-slate-200">
           <div class="set-group">
@@ -400,6 +400,6 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
   }
 </script>
-<script src="js/admin.js?v=42"></script>
+<script src="js/admin.js?v=43"></script>
 </body>
 </html>

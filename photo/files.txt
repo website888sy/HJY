@@ -190,6 +190,7 @@ photo/FE60-20-3.webp
 photo/FE60-20-5.webp
 photo/FE60-20.webp
 photo/FEB-S.webp
+photo/FFCB1.webp
 photo/FIBER-B.webp
 photo/GOTION-12-314-1.webp
 photo/GOTION-12-314-2.webp
@@ -410,7 +411,9 @@ photo/SOCKETWB03WIFI.webp
 photo/SZ01-1.webp
 photo/SZ01.webp
 photo/TAPE-5CM-LI.webp
+photo/TAPE-5CM.webp
 photo/TAPE-B5CM.webp
+photo/TAPE-BK5CM.webp
 photo/TDT-AB-8S.webp
 photo/TTNERGY4K-1.webp
 photo/TTNERGY4K-2.webp

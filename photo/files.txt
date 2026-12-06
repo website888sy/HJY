@@ -98,6 +98,9 @@ photo/ETC206LEP.webp
 photo/EV1527-B.avif
 photo/EV1527-W.jpg
 photo/EV1527-Y.webp
+photo/EV15274C-1.webp
+photo/EV15274C-2.webp
+photo/EV15274C.webp
 photo/EVA01-1.webp
 photo/EVA02.webp
 photo/EVA03-1.jpg
@@ -420,6 +423,9 @@ photo/SB300-48-A.webp
 photo/SOCKETWB03.jpeg
 photo/SOCKETWB03WIFI.webp
 photo/SZ01-1.webp
+photo/SZ01-G-1.webp
+photo/SZ01-G-2.webp
+photo/SZ01-G.webp
 photo/SZ01.webp
 photo/TAPE-5CM-LI.webp
 photo/TAPE-5CM.webp

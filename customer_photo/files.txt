@@ -48,4 +48,8 @@ customer_photo/cust-1794874217950-1zrw.webp
 customer_photo/cust-1794874217995-ss7x.webp
 customer_photo/cust-1794874451999-2o0t.webp
 customer_photo/cust-1794874452018-j46w.webp
+customer_photo/cust-1796684661460-94wo.webp
+customer_photo/cust-1796684661572-fawt.webp
+customer_photo/cust-1796684661622-gllz.webp
+customer_photo/cust-1796684661641-srmc.webp
 customer_photo/‏‏لقطة الشاشة (701).webp

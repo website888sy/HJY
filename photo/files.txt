@@ -38,10 +38,13 @@ photo/BS-55CM.webp
 photo/CABK20A-1.webp
 photo/CABK20A-2.webp
 photo/CABK20A.webp
+photo/CB-48-5.webp
 photo/CB-60-10.webp
 photo/CB-60-5.webp
 photo/CB-60-8.webp
 photo/CB-72-10.webp
+photo/CB-72-15.webp
+photo/CB-72-20.webp
 photo/CB-72-5.webp
 photo/CB-72-8.webp
 photo/CBAK60-20-1.webp

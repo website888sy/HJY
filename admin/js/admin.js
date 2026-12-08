@@ -2044,6 +2044,7 @@ const ProductData = {
   async refresh() {
     await App.buildGlobalIndex();
     this.render();
+    try { CsvSidebar.render(); } catch {}
   },
   render() {
     const box = $('productDataList');

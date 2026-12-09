@@ -235,6 +235,23 @@ function genPhotoCandidates(code, photoField, idx=0) {
   } catch {}
   return list;
 }
+function pendingProductPhotoData(name) {
+  const clean = String(name || '').replace(/\.webp$/i, '').trim().toLowerCase();
+  if (!clean) return '';
+  const up = (App.photoUploads || []).find((x) => {
+    const p = String(x?.path || '');
+    if (!/^photo\//i.test(p)) return false;
+    const base = p.split('/').pop().replace(/\.webp$/i, '').trim().toLowerCase();
+    return base === clean;
+  });
+  return up ? 'data:image/webp;base64,' + up.base64 : '';
+}
+function adminPhotoSrcWithBust(src) {
+  const s = String(src || '');
+  if (!s || /^(data:|blob:)/i.test(s)) return s;
+  const v = App.photoCacheBust || Date.now();
+  return s + (s.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(v));
+}
 window.__adminImgFallback = function(img) {
   try {
     if (!(img instanceof HTMLImageElement)) return;
@@ -590,6 +607,7 @@ const App = {
   pendingPhotos: [],  // { name, base64, blob }
   photoUploads: [],   // pending GitHub uploads: { path, base64 }
   photoDeletions: [], // pending photo deletions: [ 'photo/X.webp', ... ]
+  photoCacheBust: Date.now(), // used to bypass stale cached product images in ADMIN
   fileDeletions: [],  // pending arbitrary file deletions: [ 'about/x.txt', 'QA/y.txt', ... ]
   photoIndexMap: null, // basename(lower) -> photo paths from photo/files.txt
   dirtyCount: 0,      // number of unpublished local edits
@@ -1864,6 +1882,10 @@ const App = {
     this.subcatsDirty = false;
     this._restoredPending = false;
     // refresh counts / sidebar after publish
+    if (photosChanged) {
+      this.photoCacheBust = Date.now();
+      try { Products.renderTable(); } catch {}
+    }
     ProductData.refresh();
     CsvSidebar.render();
     try { CatView.refresh(); } catch {}
@@ -2140,8 +2162,10 @@ const CatView = {
     let out = '';
     for (const { code, p } of rows) {
       if (!p) continue;
-      const cands = genPhotoCandidates(p.code, p.photo || '', 0);
-      const first = cands[0] || NO_IMG_SVG;
+      const firstName = String(p.photo || '').split(',')[0].trim() || p.code;
+      const pending = pendingProductPhotoData(firstName);
+      const cands = pending ? [pending] : genPhotoCandidates(p.code, p.photo || '', 0).map(adminPhotoSrcWithBust);
+      const first = pending || cands[0] || NO_IMG_SVG;
       const candJson = esc(JSON.stringify(cands));
       out += `<div class="cat-prod">
         <img class="cat-prod-img" loading="lazy" src="${esc(first)}" data-src-list="${candJson}" data-src-idx="0" onerror="window.__adminImgFallback && window.__adminImgFallback(this)" alt="">
@@ -3321,8 +3345,10 @@ const Products = {
     list.forEach((p, i) => {
       const realIndex = App.products.indexOf(p);
       const code = String(p.code || '');
-      const candList = genPhotoCandidates(code, p.photo || '', 0);
-      const firstSrc = candList[0] || '';
+      const firstName = String(p.photo || '').split(',')[0].trim() || code;
+      const pending = pendingProductPhotoData(firstName);
+      const candList = pending ? [pending] : genPhotoCandidates(code, p.photo || '', 0).map(adminPhotoSrcWithBust);
+      const firstSrc = pending || candList[0] || '';
       const candJson = esc(JSON.stringify(candList));
       const cats = [];
       if (colOut.includes(code)) cats.push('<span class="chip chip-rose">منتهي</span>');
@@ -3616,7 +3642,9 @@ const Products = {
       const n = nRaw.replace(/\.webp$/i,'');
       const t = tempByName[n];
       if (t) return { kind:'temp', src: t.preview, name: n, cands: null };
-      const cands = genPhotoCandidates(code, names.join(','), idx);
+      const pending = pendingProductPhotoData(n);
+      if (pending) return { kind:'pending', src: pending, name: n, cands: null };
+      const cands = genPhotoCandidates(code, names.join(','), idx).map(adminPhotoSrcWithBust);
       return { kind:'remote', src: cands[0] || NO_IMG_SVG, name: n, cands };
     });
     if (items.length === 0) { box.innerHTML = '<div class="photo-empty">لم تتم إضافة أي صور بعد</div>'; return; }

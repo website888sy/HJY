@@ -3726,12 +3726,30 @@ const Products = {
   async _fetchPhotoBase64(name) {
     const clean = String(name || '').replace(/\.webp$/i, '');
     const urls = [];
-    for (const sub of PHOTO_SUBDIRS) urls.push(sub ? `../photo/${sub}/${clean}.webp` : `../photo/${clean}.webp`);
+    const addUrl = (u) => { if (u && !urls.includes(u)) urls.push(u); };
+    const variants = Array.from(new Set([clean, clean.toUpperCase(), clean.toLowerCase()].filter(Boolean)));
+    const indexed = [];
+    try {
+      const arr = App.photoIndexMap instanceof Map ? App.photoIndexMap.get(clean.toLowerCase()) : null;
+      if (Array.isArray(arr)) {
+        for (const rel of arr) {
+          const base = String(rel).split('/').pop().replace(/\.webp$/i, '').toLowerCase();
+          if (base === clean.toLowerCase() && !indexed.includes(rel)) indexed.push(rel);
+        }
+      }
+    } catch {}
+    for (const rel of indexed) addUrl('../' + rel);
+    for (const variant of variants) {
+      for (const sub of PHOTO_SUBDIRS) addUrl(sub ? `../photo/${sub}/${variant}.webp` : `../photo/${variant}.webp`);
+    }
     const cfg = GH.getCfg();
     const parts = String(cfg.repo || '').split('/');
     if (parts.length >= 2) {
       const rawBase = `https://raw.githubusercontent.com/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}/${encodeURIComponent(cfg.branch || 'main')}`;
-      for (const sub of PHOTO_SUBDIRS) urls.push(sub ? `${rawBase}/photo/${sub}/${encodeURIComponent(clean)}.webp` : `${rawBase}/photo/${encodeURIComponent(clean)}.webp`);
+      for (const rel of indexed) addUrl(`${rawBase}/${rel}`);
+      for (const variant of variants) {
+        for (const sub of PHOTO_SUBDIRS) addUrl(sub ? `${rawBase}/photo/${sub}/${encodeURIComponent(variant)}.webp` : `${rawBase}/photo/${encodeURIComponent(variant)}.webp`);
+      }
     }
     for (const u of urls) {
       try {

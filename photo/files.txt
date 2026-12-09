@@ -425,6 +425,8 @@ photo/SB200-24-A.webp
 photo/SB300-12-A.webp
 photo/SB300-24-A.webp
 photo/SB300-48-A.webp
+photo/SMART-BREAKER-01-1.webp
+photo/SMART-BREAKER-01.webp
 photo/SOCKETWB03.jpeg
 photo/SOCKETWB03WIFI.webp
 photo/SZ01-1.webp

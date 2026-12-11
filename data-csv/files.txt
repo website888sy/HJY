@@ -18,3 +18,4 @@ wifi-qiachip.csv
 powre-supply.csv
 solar_battery_add.csv
 SMART-WIFI.csv
+remote-smart-qiaship.csv

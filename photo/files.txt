@@ -83,6 +83,7 @@ photo/DIMMER-DC-1.webp
 photo/DIMMER01.webp
 photo/DIMMER4000.webp
 photo/DRX1K-315.webp
+photo/DY1220.webp
 photo/DY1240.webp
 photo/DY1260.jpg
 photo/DY2460-1.webp

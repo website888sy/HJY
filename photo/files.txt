@@ -70,6 +70,10 @@ photo/CHB40-2-10-1.webp
 photo/CHB40-2-10.webp
 photo/CHB40-4-5-1.webp
 photo/CHB40-4-5.webp
+photo/CHB40-4-6-1.webp
+photo/CHB40-4-6.webp
+photo/CHB40-6-8-1.webp
+photo/CHB40-6-8.webp
 photo/DALY-24-LEP-60A.webp
 photo/DATA-206.webp
 photo/DESAY-DATA.webp

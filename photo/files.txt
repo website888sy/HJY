@@ -364,6 +364,17 @@ photo/KT68C-S-1.webp
 photo/KT68C-S-2.webp
 photo/KT68C-S-3.webp
 photo/KT68C-S.webp
+photo/KT69C.webp
+photo/KT70C-1.webp
+photo/KT70C-2.webp
+photo/KT70C-3.webp
+photo/KT70C-4.webp
+photo/KT70C.webp
+photo/KT71C.webp
+photo/KT72C-1.webp
+photo/KT72C-2.webp
+photo/KT72C-3.webp
+photo/KT72C.webp
 photo/LASER01.webp
 photo/LCD43.webp
 photo/LCDJK7.webp

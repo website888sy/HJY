@@ -446,6 +446,8 @@ photo/TDT-AB-8S.webp
 photo/TTNERGY4K-1.webp
 photo/TTNERGY4K-2.webp
 photo/TTNERGY4K-3.webp
+photo/TTNERGY4K-4.webp
+photo/TTNERGY4K-5.webp
 photo/TTNERGY4K.webp
 photo/VM-5-100.webp
 photo/VM01-1.webp

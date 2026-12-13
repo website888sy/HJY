@@ -1678,6 +1678,24 @@ function debounce(fn, ms) {
         if (best.type === "PRICE") return { unit: Number(best.value) || base, applied: best };
         return { unit: base, applied: null };
       }
+      function productPriceInfo(product) {
+        const base = Number(product?.price) || 0;
+        const rules = Array.isArray(product?.disRules) ? product.disRules : [];
+        const high = Number(unitPriceForQty(product, 1).unit) || base;
+        let low = high;
+        for (const r of rules) {
+          const qty = Math.max(1, Number(r?.qty) || 1);
+          const unit = Number(unitPriceForQty(product, qty).unit) || base;
+          if (unit > 0 && unit < low) low = unit;
+        }
+        const hasRange = rules.length > 0 && low < high - 0.0001;
+        return {
+          low,
+          high,
+          hasRange,
+          text: hasRange ? `${formatMoney(low)}-${formatMoney(high)}$` : `$${formatMoney(high)}`,
+        };
+      }
       function disTextForProduct(product) {
         const note = String(product?.disNote ?? "").trim();
         const rules = Array.isArray(product?.disRules) ? product.disRules : [];
@@ -2782,6 +2800,7 @@ function debounce(fn, ms) {
         const view = state.viewMode;
         const favOn = isFavorite(p.code);
         const isHot = isHotCode(p.code);
+        const priceInfo = productPriceInfo(p);
         
         const allCodes = [p.code];
         if (Array.isArray(p.photoList)) {
@@ -2829,8 +2848,8 @@ function debounce(fn, ms) {
               ${showAbout1 ? `<p class="desc">${escapeHtml(p.about1)}</p>` : ""}
               ${showDis ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
-                <span class="price-now">$${escapeHtml(formatMoney(p.price))}</span>
-                <span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>
+                <span class="price-now">${escapeHtml(priceInfo.text)}</span>
+                ${priceInfo.hasRange ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
               </div>
               <div class="actions">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3010,6 +3029,7 @@ function debounce(fn, ms) {
         els.productMeta.textContent = p.code ? `CODE: ${p.code}` : "—";
         const favOn = isFavorite(p.code);
         const disText = disTextForProduct(p);
+        const priceInfo = productPriceInfo(p);
         updateOGMeta(p);
         
         // Generate candidates combining all codes (main code + photoList)
@@ -3138,8 +3158,8 @@ function debounce(fn, ms) {
               ${p.about2 ? `<div class="desc" style="font-size:14px;line-height:1.75;">${formatAboutTextPlain(p.about2)}</div>` : ""}
               ${disText ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
-                <span class="price-now">$${escapeHtml(formatMoney(p.price))}</span>
-                <span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>
+                <span class="price-now">${escapeHtml(priceInfo.text)}</span>
+                ${priceInfo.hasRange ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
               </div>
               <div class="code">${escapeHtml(p.code)}</div>
               <div class="actions" style="margin-top:4px">${btn}</div>
@@ -3545,6 +3565,7 @@ function debounce(fn, ms) {
       function renderMiniProductCard(p) {
         const cand = buildPhotoCandidates(p.code, p.photoList && p.photoList.length ? [p.photoList[0]] : [], true);
         const src = cand[0] || PLACEHOLDER_IMG;
+        const priceInfo = productPriceInfo(p);
         return `
           <article class="card" data-code="${escapeHtmlAttr(p.code)}" style="min-height:200px">
             <div class="thumb">
@@ -3564,7 +3585,7 @@ function debounce(fn, ms) {
             <div class="card-body" style="gap:6px">
               <p class="name">${escapeHtml(p.name)}</p>
               <div class="prices">
-                <span class="price-now">$${escapeHtml(formatMoney(p.price))}</span>
+                <span class="price-now">${escapeHtml(priceInfo.text)}</span>
               </div>
               <div class="actions" style="margin-top:2px">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>

@@ -213,6 +213,10 @@ photo/FE60-20.webp
 photo/FEB-S.webp
 photo/FFCB1.webp
 photo/FIBER-B.webp
+photo/GLITTER811H-1.webp
+photo/GLITTER811H-2.webp
+photo/GLITTER811H-3.webp
+photo/GLITTER811H.webp
 photo/GOTION-12-314-1.webp
 photo/GOTION-12-314-2.webp
 photo/GOTION-12-314-3.webp

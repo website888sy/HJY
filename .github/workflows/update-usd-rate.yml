@@ -1,0 +1,44 @@
+name: Update USD exchange rate
+
+on:
+  schedule:
+    # 11:00 Damascus time (UTC+3) = 08:00 UTC
+    - cron: '0 8 * * *'
+    # 18:00 Damascus time (UTC+3) = 15:00 UTC
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-usd-rate
+  cancel-in-progress: true
+
+jobs:
+  update-usd-rate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch SPToday USD rate
+        env:
+          SPTODAY_API_KEY: ${{ secrets.SPTODAY_API_KEY }}
+        run: python3 sy-api/update_rate.py --output data/usd-rate.json
+
+      - name: Commit updated rate
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/usd-rate.json
+          if git diff --cached --quiet; then
+            echo "No change in data/usd-rate.json"
+            exit 0
+          fi
+          git commit -m "chore: update USD exchange rate"
+          git pull --rebase origin main
+          git push origin HEAD:main

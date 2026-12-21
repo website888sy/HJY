@@ -670,6 +670,22 @@
       <hr class="border-slate-200">
 
       <div class="set-group">
+        <div class="set-group-title"><span class="dot"></span>سعر صرف الدولار (مخفي عن الموقع)</div>
+        <div style="margin-bottom:10px">
+          <label class="field-label">سعر الصرف الفعلي المستخدم لعرض المنتجات — مبيع + 3 (ل.س جديدة)</label>
+          <input id="s_usd_rate" type="text" readonly class="input font-mono" dir="ltr" placeholder="153.00">
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button onclick="App.testUsdRate()" class="btn btn-ghost flex-1" id="usdRateTestBtn" title="جلب السعر الحالي من SPToday للمعاينة فقط (TEST) دون تعديل الملف">TEST — جلب السعر الحالي</button>
+          <button onclick="App.updateUsdRate()" class="btn btn-primary flex-1" id="usdRateUpdateBtn" title="جلب السعر الحالي، تحديث data/usd-rate.json، ونشره على GitHub">تحديث السعر ونشره</button>
+        </div>
+        <div id="usdRateStatus" class="text-xs font-bold mt-2" style="min-height:16px"></div>
+        <div class="hint">الأسعار في الموقع تُحسب تلقائياً: سعر المبيع + 3 ل.س أمان. زر TEST يجلب السعر من SPToday دون تعديل الملف، وزر التحديث يحدّث <code>data/usd-rate.json</code> وينشره على GitHub. كل ضغطة تستهلك طلباً واحداً من حد 100 طلب شهرياً.</div>
+      </div>
+
+      <hr class="border-slate-200">
+
+      <div class="set-group">
         <div class="set-group-title"><span class="dot"></span>أدوات الصيانة</div>
         <button onclick="App.pullFromGithub()" class="btn btn-primary" style="width:100%;margin-bottom:8px">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
@@ -1181,6 +1197,6 @@
     el.style.height = Math.max(66, el.scrollHeight) + 'px';
   }
 </script>
-<script src="js/admin.js?v=46"></script>
+<script src="js/admin.js?v=47"></script>
 </body>
 </html>

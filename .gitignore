@@ -7,3 +7,4 @@ admin/browser-profile/
 admin/.runtime/
 admin/.cache/
 __pycache__/
+sy-api/sy-api.txt

@@ -5,12 +5,12 @@
   "city": "damascus",
   "currency": "USD",
   "unit": "new_syp",
-  "buy_old": 15200.0,
-  "sell_old": 15300.0,
-  "buy_new": 152.0,
-  "sell_new": 153.0,
-  "change": 2.36,
-  "updated_at": "2026-12-21T10:58:11+03:00",
-  "fetched_at": "2026-12-21T11:34:46+03:00",
-  "fetched_at_utc": "2026-12-21T08:34:46Z"
+  "buy_old": 14850.0,
+  "sell_old": 14950.0,
+  "buy_new": 148.5,
+  "sell_new": 149.5,
+  "change": 0.0,
+  "updated_at": "2026-12-21T17:29:33+03:00",
+  "fetched_at": "2026-12-21T20:35:55+03:00",
+  "fetched_at_utc": "2026-12-21T17:35:55Z"
 }

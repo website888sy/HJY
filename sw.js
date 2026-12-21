@@ -1,5 +1,5 @@
 ﻿/* HJY site service worker - network-first for app code, cache-first for photos */
-const VERSION = "hjy-site-v24";
+const VERSION = "hjy-site-v25";
 const STATIC_CACHE = VERSION + "-static";
 const PHOTO_CACHE = VERSION + "-photo";
 
@@ -8,7 +8,7 @@ self.addEventListener("install", (e) => {
     caches
       .open(STATIC_CACHE)
       .then((c) =>
-        c.addAll(["./", "./index.html", "./css/main.css", "./js/main.js", "./js/usd-rate.js", "./logo.webp", "./sham-cash.webp", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png"]).catch(() => {})
+        c.addAll(["./", "./index.html", "./css/main.css", "./js/main.js", "./logo.webp", "./sham-cash.webp", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png"]).catch(() => {})
       )
       .then(() => self.skipWaiting())
   );

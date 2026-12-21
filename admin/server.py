@@ -15,6 +15,40 @@ PORT = 8333
 SETTINGS_FILE = os.path.join(ADMIN_DIR, "github-settings.json")
 ALLOWED_ORIGINS = ("http://localhost:%d" % PORT, "http://127.0.0.1:%d" % PORT)
 
+# ---- USD exchange rate helpers (SPToday API, key stays local / GitHub Secret) ----
+def _rate_json_path():
+    return os.path.join(ROOT, "data", "usd-rate.json")
+
+def _read_rate_record():
+    try:
+        with open(_rate_json_path(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+def _load_rate_updater():
+    import importlib.util
+    path = os.path.join(ROOT, "sy-api", "update_rate.py")
+    if not os.path.isfile(path):
+        raise RuntimeError("ملف sy-api/update_rate.py غير موجود")
+    spec = importlib.util.spec_from_file_location("hjy_update_rate", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+def _fetch_usd_rate_now(write=False):
+    mod = _load_rate_updater()
+    api_key = mod._resolve_key("")
+    if not api_key:
+        raise RuntimeError("مفتاح SPToday API غير موجود في sy-api/sy-api.txt أو SPTODAY_API_KEY")
+    data = mod.fetch_overview(api_key, city="damascus", lang="ar")
+    record = mod.build_rate_record(data, "damascus")
+    content = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+    if write:
+        mod.write_json(_rate_json_path(), record)
+    return record, content
+
 def resolve(path):
     parts = [p for p in path.split("/") if p and p not in (".", "..")]
     local = os.path.join(ROOT, *parts)
@@ -65,6 +99,11 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     data = None
             return self._json(200, {"ok": True, "settings": data})
+        if parsed.path == "/rate/current":
+            rec = _read_rate_record()
+            if not rec:
+                return self._json(404, {"ok": False, "error": "لا يوجد ملف سعر محفوظ بعد"})
+            return self._json(200, {"ok": True, "data": rec})
         # serve files (so the admin can be opened from here)
         rel = unquote(parsed.path).lstrip("/")
         if not rel:
@@ -101,6 +140,18 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(body)
         except Exception:
             payload = {}
+        if parsed.path == "/rate/test":
+            try:
+                record, _content = _fetch_usd_rate_now(write=False)
+                return self._json(200, {"ok": True, "rate": record})
+            except Exception as e:
+                return self._json(502, {"ok": False, "error": str(e)})
+        if parsed.path == "/rate/update":
+            try:
+                record, content = _fetch_usd_rate_now(write=True)
+                return self._json(200, {"ok": True, "rate": record, "content": content})
+            except Exception as e:
+                return self._json(502, {"ok": False, "error": str(e)})
         if parsed.path == "/settings":
             current = {}
             if os.path.isfile(SETTINGS_FILE):

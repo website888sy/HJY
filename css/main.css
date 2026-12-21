@@ -58,36 +58,6 @@
         justify-content: center;
         text-align: center;
       }
-      .fx-rate-bar {
-        background: #f0f9ff;
-        color: var(--text);
-        border-bottom: 1px solid rgba(5, 123, 184, 0.16);
-        font-size: 12px;
-        line-height: 1.6;
-      }
-      .fx-rate-bar-inner {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 5px 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 7px;
-        flex-wrap: wrap;
-        text-align: center;
-        font-weight: 700;
-      }
-      .fx-rate-bar .fx-label { color: var(--primary-3); font-weight: 800; }
-      .fx-rate-bar .fx-sep { color: #94a3b8; }
-      .fx-rate-bar .fx-buy b { color: var(--success); font-weight: 900; direction: ltr; display: inline-block; }
-      .fx-rate-bar .fx-sell b { color: var(--danger); font-weight: 900; direction: ltr; display: inline-block; }
-      .fx-rate-bar .fx-updated { color: var(--muted); font-weight: 600; }
-      .fx-rate-bar .fx-loading { color: var(--muted); font-weight: 600; }
-      .fx-rate-bar.fx-rate-bar-error { background: #fff7ed; border-bottom-color: rgba(180, 83, 9, 0.2); }
-      @media (max-width: 640px) {
-        .fx-rate-bar { font-size: 11px; }
-        .fx-rate-bar-inner { padding: 4px 8px; gap: 4px; }
-      }
       .topbar {
         border-bottom: 1px solid var(--border);
         background: rgba(255, 255, 255, 0.85);

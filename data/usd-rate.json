@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "source": "SPToday API",
+  "source_page": "https://sp-today.com/currency/us-dollar",
+  "city": "damascus",
+  "currency": "USD",
+  "unit": "new_syp",
+  "buy_old": 14850.0,
+  "sell_old": 15000.0,
+  "buy_new": 148.5,
+  "sell_new": 150.0,
+  "change": 0.0,
+  "updated_at": "2026-12-21T00:11:34+03:00",
+  "fetched_at": "2026-12-21T03:32:28+03:00",
+  "fetched_at_utc": "2026-12-21T00:32:28Z"
+}

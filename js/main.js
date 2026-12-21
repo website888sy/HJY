@@ -25,6 +25,9 @@ function debounce(fn, ms) {
         ITEMS_PER_PAGE: 20,
         SEARCH_MIN_CHARS: 2,
         MIN_ORDER_TOTAL: 5,
+        FX_RATE_URL: "data/usd-rate.json",
+        FX_SAFETY: 3,
+        FX_FALLBACK_RATE: 153,
         PHOTO_AUTO_LIST: true,
         PHOTO_DIR: "photo",
         PHOTO_EXTS: ["webp", "png", "jpg", "jpeg", "gif", "avif"],
@@ -239,6 +242,8 @@ function debounce(fn, ms) {
         carriers: [],
         carrierNotes: new Map(),
         branches: [],
+        fxRate: 153,
+        fxReady: false,
       };
 
       const USER_LOAD_ERROR_MSG =
@@ -1049,6 +1054,41 @@ function debounce(fn, ms) {
         if (!Number.isFinite(n)) return "0";
         return n % 1 === 0 ? String(n.toFixed(0)) : String(Number(n.toFixed(2)));
       }
+      function effectiveFxRate() {
+        const r = Number(state.fxRate);
+        return Number.isFinite(r) && r > 0 ? r : Number(CONFIG.FX_FALLBACK_RATE) || 153;
+      }
+      function toSyp(usd) {
+        return Math.round((Number(usd) || 0) * effectiveFxRate());
+      }
+      function formatSypAmount(amountSyp) {
+        const n = Math.round(Number(amountSyp) || 0);
+        return `${n.toLocaleString("en-US")} ل.س`;
+      }
+      function sypText(usd) {
+        return formatSypAmount(toSyp(usd));
+      }
+      function sypRangeText(lowUsd, highUsd) {
+        return `${toSyp(lowUsd).toLocaleString("en-US")}-${toSyp(highUsd).toLocaleString("en-US")} ل.س`;
+      }
+      async function loadFxRate() {
+        try {
+          const url = new URL(CONFIG.FX_RATE_URL || "data/usd-rate.json", document.baseURI).href + "?v=" + Date.now();
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          if (!data || data.ok === false) throw new Error("bad rate file");
+          let sell = Number(data.sell_new);
+          if (!Number.isFinite(sell) || sell <= 0) sell = (Number(data.sell_old) || 0) / 100;
+          if (!Number.isFinite(sell) || sell <= 0) throw new Error("invalid sell rate");
+          const safety = Number(CONFIG.FX_SAFETY);
+          state.fxRate = Math.round((sell + (Number.isFinite(safety) ? safety : 3) + Number.EPSILON) * 100) / 100;
+          state.fxReady = true;
+        } catch {
+          state.fxRate = Number(CONFIG.FX_FALLBACK_RATE) || 153;
+          state.fxReady = false;
+        }
+      }
       function marketingOldPrice(price) {
         const p = Number(price) || 0;
         return p * 1.15;
@@ -1693,7 +1733,7 @@ function debounce(fn, ms) {
           low,
           high,
           hasRange,
-          text: hasRange ? `${formatMoney(low)}-${formatMoney(high)}$` : `$${formatMoney(high)}`,
+          text: hasRange ? sypRangeText(low, high) : sypText(high),
         };
       }
       function disTextForProduct(product) {
@@ -1704,9 +1744,9 @@ function debounce(fn, ms) {
         for (const r of rules) {
           if (r.type === "PERCENT") {
             const newPrice = base * (1 - Number(r.value || 0) / 100);
-            out += `خصم ${formatMoney(r.value)}% عند شراء ${r.qty} قطع — سعر القطعة ${formatMoney(newPrice)} بدل ${formatMoney(base)}\n`;
+            out += `خصم ${formatMoney(r.value)}% عند شراء ${r.qty} قطع — سعر القطعة ${sypText(newPrice)} بدل ${sypText(base)}\n`;
           } else if (r.type === "PRICE") {
-            out += `سعر خاص ${formatMoney(r.value)} عند شراء ${r.qty} قطع — بدل ${formatMoney(base)}\n`;
+            out += `سعر خاص ${sypText(r.value)} عند شراء ${r.qty} قطع — بدل ${sypText(base)}\n`;
           }
         }
         if (note) out += (out ? "\n" : "") + note;
@@ -1719,7 +1759,7 @@ function debounce(fn, ms) {
         for (const r of rules) {
           if (!r) continue;
           if (r.type === "PERCENT") lines.push(`خصم ${formatMoney(r.value)}% لـ ${r.qty} قطع`);
-          else if (r.type === "PRICE") lines.push(`سعر ${formatMoney(r.value)}$ شراء فوق ${r.qty} قطع`);
+          else if (r.type === "PRICE") lines.push(`سعر ${sypText(r.value)} شراء فوق ${r.qty} قطع`);
         }
         return lines.join("\n");
       }
@@ -1821,8 +1861,8 @@ function debounce(fn, ms) {
       function updateCheckoutMeta() {
         if (!(els.checkoutMeta instanceof HTMLElement)) return;
         const count = cartCountTotal();
-        const total = cartTotals();
-        els.checkoutMeta.textContent = count === 0 ? "السلة فارغة" : `${count} قطعة — $${formatMoney(total)}`;
+        const totalSyp = cartTotalsSyp();
+        els.checkoutMeta.textContent = count === 0 ? "السلة فارغة" : `${count} قطعة — ${formatSypAmount(totalSyp)}`;
       }
       function showInfoView(key) {
         setRoute("info");
@@ -2252,7 +2292,7 @@ function debounce(fn, ms) {
             <div class="checkrow" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
               <div style="display:grid;gap:4px;min-width:0">
                 <div style="font-weight:900">طلب ${escapeHtml(id ? `#${id.slice(0, 8)}` : "")}</div>
-                <div class="mini-note" style="font-size:12px">${escapeHtml(when)} — ${escapeHtml(String(count))} قطعة — $${escapeHtml(formatMoney(total))}${phone ? ` — ${escapeHtml(phone)}` : ""}</div>
+                <div class="mini-note" style="font-size:12px">${escapeHtml(when)} — ${escapeHtml(String(count))} قطعة — ${escapeHtml(sypText(total))}${phone ? ` — ${escapeHtml(phone)}` : ""}</div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 ${Array.isArray(it?.items) && it.items.length ? `<button class="btn btn-primary" type="button" data-order-readd="${escapeHtmlAttr(id)}">أضف للسلة مجدداً</button>` : ""}
@@ -2303,6 +2343,15 @@ function debounce(fn, ms) {
           const qty = Math.max(1, Number(it.qty) || 1);
           const got = unitPriceForQty(it.product, qty);
           total += qty * (Number(got.unit) || 0);
+        }
+        return total;
+      }
+      function cartTotalsSyp() {
+        let total = 0;
+        for (const it of state.cart.values()) {
+          const qty = Math.max(1, Number(it.qty) || 1);
+          const got = unitPriceForQty(it.product, qty);
+          total += toSyp(got.unit) * qty;
         }
         return total;
       }
@@ -2365,8 +2414,8 @@ function debounce(fn, ms) {
           const priceNote = discountApplied
             ? `<div class="mini-note" style="display:grid;gap:2px">
                  <div>${escapeHtml(discountLabel)}</div>
-                 <div style="direction:ltr;unicode-bidi:plaintext">قبل: $${escapeHtml(formatMoney(baseUnit))}/قطعة — بعد: $${escapeHtml(formatMoney(unit))}/قطعة</div>
-                 <div style="direction:ltr;unicode-bidi:plaintext">قبل: $${escapeHtml(formatMoney(qty * baseUnit))} — بعد: $${escapeHtml(formatMoney(line))}</div>
+                 <div>قبل: ${escapeHtml(sypText(baseUnit))}/قطعة — بعد: ${escapeHtml(sypText(unit))}/قطعة</div>
+                 <div>قبل: ${escapeHtml(formatSypAmount(toSyp(baseUnit) * qty))} — بعد: ${escapeHtml(formatSypAmount(toSyp(unit) * qty))}</div>
                </div>`
             : "";
           const cand = buildPhotoCandidates(p.code, Array.isArray(p.photoList) ? p.photoList : []);
@@ -2400,15 +2449,15 @@ function debounce(fn, ms) {
                       <input inputmode="numeric" pattern="[0-9]*" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
                       <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
                     </div>
-                    <div class="cart-unit-price">$${escapeHtml(formatMoney(unit))}/قطعة</div>
-                    <div class="cart-line-total">$${escapeHtml(formatMoney(line))}</div>
+                    <div class="cart-unit-price">${escapeHtml(sypText(unit))}/قطعة</div>
+                    <div class="cart-line-total">${escapeHtml(formatSypAmount(toSyp(unit) * qty))}</div>
                   </div>
                 </div>
               </div>
             </div>
           `;
         }
-        const total = cartTotals();
+        const totalSyp = cartTotalsSyp();
         els.cartContent.innerHTML = html;
         els.cartSummary.innerHTML = `
           <div class="sum-row">
@@ -2417,7 +2466,7 @@ function debounce(fn, ms) {
           </div>
           <div class="sum-row">
             <span style="font-size:14px">الإجمالي</span>
-            <strong style="direction:ltr;unicode-bidi:plaintext;font-size:20px">$${escapeHtml(formatMoney(total))}</strong>
+            <strong style="direction:ltr;unicode-bidi:plaintext;font-size:20px">${escapeHtml(formatSypAmount(totalSyp))}</strong>
           </div>
         `;
         els.cartActions.innerHTML = `
@@ -2437,6 +2486,8 @@ function debounce(fn, ms) {
         let html = "";
         let baseTotal = 0;
         let discountedTotal = 0;
+        let baseTotalSyp = 0;
+        let discountedTotalSyp = 0;
         for (const it of state.cart.values()) {
           const p = it.product;
           const qty = Math.max(1, Number(it.qty) || 1);
@@ -2447,14 +2498,16 @@ function debounce(fn, ms) {
           const baseLine = qty * base;
           baseTotal += baseLine;
           discountedTotal += line;
+          baseTotalSyp += toSyp(base) * qty;
+          discountedTotalSyp += toSyp(unit) * qty;
           const disNote = String(p?.disNote ?? "").trim();
           const disLines = [];
           if (pricing.applied && pricing.applied.type === "PERCENT")
             disLines.push(`خصم مطبق: ${formatMoney(pricing.applied.value)}% (عند ${pricing.applied.qty} قطع أو أكثر)`);
           else if (pricing.applied && pricing.applied.type === "PRICE")
-            disLines.push(`سعر خاص مطبق: $${formatMoney(pricing.applied.value)} (عند ${pricing.applied.qty} قطع أو أكثر)`);
+            disLines.push(`سعر خاص مطبق: ${sypText(pricing.applied.value)} (عند ${pricing.applied.qty} قطع أو أكثر)`);
           else if (disNote) disLines.push(disNote);
-          if (unit !== base && base > 0) disLines.push(`$${formatMoney(line)} بدل $${formatMoney(baseLine)}`);
+          if (unit !== base && base > 0) disLines.push(`${formatSypAmount(toSyp(unit) * qty)} بدل ${formatSypAmount(toSyp(base) * qty)}`);
           const disText = disLines.filter((x) => String(x ?? "").trim().length > 0).join("\n");
           const cand = buildPhotoCandidates(p.code, Array.isArray(p.photoList) ? p.photoList : []);
           const src = cand[0] || PLACEHOLDER_IMG;
@@ -2487,10 +2540,10 @@ function debounce(fn, ms) {
                       <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
                     </div>
                     <div class="cart-unit-price">
-                      <div>$${escapeHtml(formatMoney(unit))}/قطعة</div>
-                      ${unit !== base && base > 0 ? `<div class="mini-note">بدل $${escapeHtml(formatMoney(base))}</div>` : ""}
+                      <div>${escapeHtml(sypText(unit))}/قطعة</div>
+                      ${unit !== base && base > 0 ? `<div class="mini-note">بدل ${escapeHtml(sypText(base))}</div>` : ""}
                     </div>
-                    <div class="cart-line-total">$${escapeHtml(formatMoney(line))}</div>
+                    <div class="cart-line-total">${escapeHtml(formatSypAmount(toSyp(unit) * qty))}</div>
                   </div>
                   ${disText ? `<div class="cart-discount">${escapeHtml(disText)}</div>` : ""}
                 </div>
@@ -2508,15 +2561,15 @@ function debounce(fn, ms) {
             baseTotal > 0 && Math.abs(baseTotal - total) > 0.0001
               ? `<div class="sum-row" style="padding:2px 2px">
                    <span style="font-size:14px">قبل الخصم</span>
-                   <strong style="direction:ltr;unicode-bidi:plaintext;font-size:18px;color:red;text-decoration:line-through">$${escapeHtml(formatMoney(baseTotal))}</strong>
+                   <strong style="direction:ltr;unicode-bidi:plaintext;font-size:18px;color:red;text-decoration:line-through">${escapeHtml(formatSypAmount(baseTotalSyp))}</strong>
                  </div>
                  <div class="sum-row" style="padding:2px 2px">
                    <span style="font-size:14px">الإجمالي</span>
-                   <strong style="direction:ltr;unicode-bidi:plaintext;font-size:20px;color:darkgreen">$${escapeHtml(formatMoney(total))}</strong>
+                   <strong style="direction:ltr;unicode-bidi:plaintext;font-size:20px;color:darkgreen">${escapeHtml(formatSypAmount(discountedTotalSyp))}</strong>
                  </div>`
               : `<div class="sum-row" style="padding:2px 2px">
                    <span style="font-size:14px">الإجمالي</span>
-                   <strong style="direction:ltr;unicode-bidi:plaintext;font-size:20px;color:darkgreen">$${escapeHtml(formatMoney(total))}</strong>
+                   <strong style="direction:ltr;unicode-bidi:plaintext;font-size:20px;color:darkgreen">${escapeHtml(formatSypAmount(discountedTotalSyp))}</strong>
                  </div>`
           }`;
         els.checkoutCartSummary.innerHTML = html;
@@ -2849,7 +2902,7 @@ function debounce(fn, ms) {
               ${showDis ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
                 <span class="price-now">${escapeHtml(priceInfo.text)}</span>
-                ${priceInfo.hasRange ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
+                ${priceInfo.hasRange ? "" : `<span class="price-old">${escapeHtml(sypText(marketingOldPrice(p.price)))}</span>`}
               </div>
               <div class="actions">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3159,7 +3212,7 @@ function debounce(fn, ms) {
               ${disText ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
                 <span class="price-now">${escapeHtml(priceInfo.text)}</span>
-                ${priceInfo.hasRange ? "" : `<span class="price-old">$${escapeHtml(formatMoney(marketingOldPrice(p.price)))}</span>`}
+                ${priceInfo.hasRange ? "" : `<span class="price-old">${escapeHtml(sypText(marketingOldPrice(p.price)))}</span>`}
               </div>
               <div class="code">${escapeHtml(p.code)}</div>
               <div class="actions" style="margin-top:4px">${btn}</div>
@@ -3201,11 +3254,11 @@ function debounce(fn, ms) {
           if (!r) continue;
           if (r.type === "PERCENT") {
             const newPrice = base * (1 - Number(r.value || 0) / 100);
-            lines.push(`خصم ${formatMoney(r.value)}% عند ${r.qty}+ | سعر القطعة ${formatMoney(newPrice)} بدل ${formatMoney(base)}`);
+            lines.push(`خصم ${formatMoney(r.value)}% عند ${r.qty}+ | سعر القطعة ${sypText(newPrice)} بدل ${sypText(base)}`);
             continue;
           }
           if (r.type === "PRICE") {
-            lines.push(`سعر خاص ${formatMoney(r.value)} عند ${r.qty}+ | بدل ${formatMoney(base)}`);
+            lines.push(`سعر خاص ${sypText(r.value)} عند ${r.qty}+ | بدل ${sypText(base)}`);
           }
         }
         return lines.length ? lines.join("\n") : "—";
@@ -3220,7 +3273,7 @@ function debounce(fn, ms) {
         const lines = [];
         lines.push(`code: ${code || "—"}`);
         lines.push(`name: ${name || "—"}`);
-        lines.push(`price: $${formatMoney(price)}`);
+        lines.push(`price: ${sypText(price)}`);
         lines.push(`الخصومات:`);
         lines.push(dis ? dis : "—");
         lines.push(`الوصف:`);
@@ -3374,6 +3427,8 @@ function debounce(fn, ms) {
         lines.push(`المشتريات:`);
         let total = 0;
         let baseTotal = 0;
+        let totalSyp = 0;
+        let baseTotalSyp = 0;
         for (const it of Array.from(state.cart.values())) {
           const p = it.product;
           const qty = Math.max(1, Number(it.qty) || 1);
@@ -3384,28 +3439,33 @@ function debounce(fn, ms) {
           const base = Number(p.price) || 0;
           const baseLine = qty * base;
           baseTotal += baseLine;
+          const unitSyp = toSyp(unit);
+          const lineSyp = unitSyp * qty;
+          const baseLineSyp = toSyp(base) * qty;
+          totalSyp += lineSyp;
+          baseTotalSyp += baseLineSyp;
           lines.push(``);
           lines.push(`الكود: ${p.code}`);
           lines.push(`الاسم: ${p.name}`);
           lines.push(`الكمية: ${qty}`);
-          lines.push(`سعر القطعة: $${formatMoney(unit)}`);
+          lines.push(`سعر القطعة: ${formatSypAmount(unitSyp)}`);
           if (pricing.applied && pricing.applied.type === "PERCENT")
             lines.push(`خصم مطبق: ${formatMoney(pricing.applied.value)}% (عند ${pricing.applied.qty} قطع أو أكثر)`);
           if (pricing.applied && pricing.applied.type === "PRICE")
-            lines.push(`سعر خاص مطبق: $${formatMoney(pricing.applied.value)} (عند ${pricing.applied.qty} قطع أو أكثر)`);
-          if (base > 0 && unit !== base) {
-            lines.push(`قبل الخصم: $${formatMoney(baseLine)}`);
-            lines.push(`بعد الخصم: $${formatMoney(line)}`);
+            lines.push(`سعر خاص مطبق: ${sypText(pricing.applied.value)} (عند ${pricing.applied.qty} قطع أو أكثر)`);
+          if (base > 0 && Math.abs(unit - base) > 0.0001) {
+            lines.push(`قبل الخصم: ${formatSypAmount(baseLineSyp)}`);
+            lines.push(`بعد الخصم: ${formatSypAmount(lineSyp)}`);
           }
-          lines.push(`إجمالي المنتج: $${formatMoney(line)}`);
+          lines.push(`إجمالي المنتج: ${formatSypAmount(lineSyp)}`);
         }
         lines.push(``);
         lines.push(`----------------`);
         if (baseTotal > 0 && Math.abs(baseTotal - total) > 0.0001) {
-          lines.push(`الإجمالي قبل الخصم: $${formatMoney(baseTotal)}`);
-          lines.push(`الإجمالي بعد الخصم: $${formatMoney(total)}`);
+          lines.push(`الإجمالي قبل الخصم: ${formatSypAmount(baseTotalSyp)}`);
+          lines.push(`الإجمالي بعد الخصم: ${formatSypAmount(totalSyp)}`);
         } else {
-          lines.push(`الإجمالي النهائي: $${formatMoney(total)}`);
+          lines.push(`الإجمالي النهائي: ${formatSypAmount(totalSyp)}`);
         }
         return lines.join("\n");
       }
@@ -5082,7 +5142,7 @@ function debounce(fn, ms) {
               try {
                 await sendToTelegramKind(
                   "feedback",
-                  `إبلاغ مشكلة بالمنتج\n\ncode: ${p.code}\nname: ${p.name}\nprice: $${formatMoney(p.price)}\nlink: ${link}\n\nالتواصل: ${contact || "—"}\n\n${msg}`
+                  `إبلاغ مشكلة بالمنتج\n\ncode: ${p.code}\nname: ${p.name}\nprice: ${sypText(p.price)}\nlink: ${link}\n\nالتواصل: ${contact || "—"}\n\n${msg}`
                 );
                 showToast("تم الإرسال", 1600);
                 try {
@@ -5627,7 +5687,7 @@ function debounce(fn, ms) {
           if (state.cart.size === 0) return setCheckoutStatus("السلة فارغة.", true);
           const totalNow = cartTotals();
           if (Number(CONFIG.MIN_ORDER_TOTAL) > 0 && totalNow < Number(CONFIG.MIN_ORDER_TOTAL)) {
-            return setCheckoutStatus(`اجعل أقل فاتورة $${formatMoney(CONFIG.MIN_ORDER_TOTAL)} لو سمحت`, true);
+            return setCheckoutStatus(`اجعل أقل فاتورة ${sypText(CONFIG.MIN_ORDER_TOTAL)} لو سمحت`, true);
           }
           const phone = String(els.phoneInput.value ?? "").trim();
           if (phone.length < 1) return setCheckoutStatus("لم تضع رقم الهاتف", true);
@@ -5930,4 +5990,4 @@ function debounce(fn, ms) {
       loadQaIndex()
         .then(() => renderTopQaBarButtons())
         .catch(() => {});
-      loadProducts();
+      loadFxRate().finally(() => loadProducts());

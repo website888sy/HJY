@@ -1164,7 +1164,7 @@ const App = {
     $('s_token').value = t;
     toast('تم استيراد الرمز من الملف — اضغط حفظ الإعدادات');
   },
-  openSettings() { $('settingsModal').classList.add('open'); this.loadSettings(); this.applyFontSize(localStorage.getItem('hjy_admin_font') || 'md', true); Products.applyDensity(); Products.updatePricesToggleUI(); Sidebar.updateDefaultUI(); },
+  openSettings() { $('settingsModal').classList.add('open'); this.loadSettings(); this.loadUsdRateUI(); this.applyFontSize(localStorage.getItem('hjy_admin_font') || 'md', true); Products.applyDensity(); Products.updatePricesToggleUI(); Sidebar.updateDefaultUI(); },
   closeSettings() { $('settingsModal').classList.remove('open'); try { if (window.AdminTabs) AdminTabs.setActive('products'); } catch {} },
 
   /* ---------- INSTALL AS PWA APP (opens outside the browser) ---------- */
@@ -1229,6 +1229,89 @@ const App = {
       box.style.color = res.ok ? '#047857' : '#b91c1c';
     }
     log(res.msg, res.ok);
+  },
+
+  /* ---------- USD exchange rate (hidden on site; used for SYP product prices) ---------- */
+  async _rateServer(path, method = 'POST') {
+    for (let i = 0; i < 15 && !LocalSync.serverUrl; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!LocalSync.serverUrl) throw new Error('شغّل لوحة الإدارة عبر الخادم المحلي (admin\\start_admin.bat) لاستخدام سعر الصرف');
+    const r = await fetch(LocalSync.serverUrl + path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: method === 'POST' ? '{}' : undefined,
+      cache: 'no-store',
+    });
+    let j = null;
+    try { j = await r.json(); } catch {}
+    if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+    return j;
+  },
+  _renderUsdRate(record, prefix = '') {
+    const sellNew = Number(record && record.sell_new != null ? record.sell_new : (Number(record && record.sell_old) || 0) / 100);
+    const buyNew = Number(record && record.buy_new != null ? record.buy_new : (Number(record && record.buy_old) || 0) / 100);
+    const eff = Math.round((sellNew + 3 + Number.EPSILON) * 100) / 100;
+    const input = $('s_usd_rate');
+    if (input) input.value = eff > 0 ? eff.toFixed(2) : '';
+    const box = $('usdRateStatus');
+    if (box) {
+      box.style.color = '#047857';
+      const when = record && record.fetched_at ? ` — آخر جلب: ${String(record.fetched_at).replace('T', ' ')}` : '';
+      box.textContent = `${prefix ? prefix + ' — ' : ''}شراء ${buyNew.toFixed(2)} / مبيع ${sellNew.toFixed(2)} → الفعلي (مبيع + 3): ${eff.toFixed(2)} ل.س${when}`;
+    }
+  },
+  async loadUsdRateUI() {
+    const box = $('usdRateStatus');
+    if (box) { box.style.color = '#475569'; box.textContent = 'جارٍ قراءة سعر الصرف المحفوظ...'; }
+    try {
+      const j = await this._rateServer('/rate/current', 'GET');
+      if (j.data) this._renderUsdRate(j.data);
+      else if (box) { box.style.color = '#b45309'; box.textContent = 'لا يوجد سعر محفوظ بعد — اضغط TEST أو تحديث السعر'; }
+    } catch (e) {
+      if (box) { box.style.color = '#b45309'; box.textContent = String(e.message || e); }
+    }
+  },
+  async testUsdRate() {
+    const btn = $('usdRateTestBtn');
+    const box = $('usdRateStatus');
+    if (btn) btn.disabled = true;
+    if (box) { box.style.color = '#475569'; box.textContent = 'جارٍ جلب السعر من SPToday (TEST)...'; }
+    try {
+      const j = await this._rateServer('/rate/test', 'POST');
+      this._renderUsdRate(j.rate, 'TEST ناجح');
+      toast('تم جلب السعر الحالي (TEST) ✓');
+      log('TEST سعر الصرف: ' + (($('usdRateStatus') && $('usdRateStatus').textContent) || ''), true);
+    } catch (e) {
+      if (box) { box.style.color = '#b91c1c'; box.textContent = 'فشل الاختبار: ' + String(e.message || e); }
+      toast('فشل TEST: ' + String(e.message || e), false);
+    } finally { if (btn) btn.disabled = false; }
+  },
+  async updateUsdRate() {
+    const btn = $('usdRateUpdateBtn');
+    const box = $('usdRateStatus');
+    if (!confirm('تحديث سعر الصرف من SPToday وتحديث الموقع؟\nسيتم استهلاك طلب واحد من حد API الشهري.')) return;
+    if (btn) btn.disabled = true;
+    if (box) { box.style.color = '#475569'; box.textContent = 'جارٍ تحديث السعر ونشره...'; }
+    try {
+      const j = await this._rateServer('/rate/update', 'POST');
+      this._renderUsdRate(j.rate, 'تم التحديث محلياً');
+      const cfg = GH.getCfg();
+      if (!cfg.token || !cfg.repo) {
+        if (box) { box.style.color = '#b45309'; box.textContent = `${(box.textContent || '')} — GitHub غير مضبوط، لم يُنشر`; }
+        toast('تم التحديث محلياً فقط — إعدادات GitHub ناقصة', false);
+        return;
+      }
+      const content = j.content || (JSON.stringify(j.rate, null, 2) + '\n');
+      const ok = await GH.putFile('data/usd-rate.json', content, 'chore: manual USD rate update');
+      if (ok) {
+        this._renderUsdRate(j.rate, 'تم التحديث والنشر على GitHub');
+        toast('تم تحديث سعر الصرف ونشره ✓');
+      } else {
+        if (box) { box.style.color = '#b91c1c'; box.textContent = 'تم التحديث محلياً لكن فشل النشر على GitHub'; }
+      }
+    } catch (e) {
+      if (box) { box.style.color = '#b91c1c'; box.textContent = 'فشل التحديث: ' + String(e.message || e); }
+      toast('فشل التحديث: ' + String(e.message || e), false);
+    } finally { if (btn) btn.disabled = false; }
   },
 
   applyFontSize(size, highlightOnly=false) {

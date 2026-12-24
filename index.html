@@ -320,7 +320,7 @@
                 </label>
 
                 <div style="background:rgba(25,183,255,0.1);padding:12px;border-radius:12px;border:1px solid rgba(25,183,255,0.3);display:grid;gap:8px">
-                  <div style="font-weight:900;color:var(--primary-3)">يرجى إرسال دفعة صغيرة (3-10$ حسب حجم المنتج بالدولار أو السوري بسعر يوم ) مسبقاً لتثبيت الطلب على شام كاش</div>
+                  <div style="font-weight:900;color:var(--primary-3)">يرجى إرسال دفعة صغيرة (250-1500 ل.س حسب حجم المنتج بالدولار أو السوري بسعر يوم ) مسبقاً لتثبيت الطلب على شام كاش</div>
                   <div class="checkout-inline-row" style="background:#fff;padding:8px;border-radius:8px">
                     <code style="flex:1;word-break:break-all;font-size:12px;color:#d11">4acb502d12716cfb533d04cda0ecdd9f</code>
                     <button class="btn btn-primary" type="button" onclick="navigator.clipboard.writeText('4acb502d12716cfb533d04cda0ecdd9f'); alert('تم النسخ');" style="padding:4px 8px;font-size:12px">نسخ الـ QR</button>
@@ -431,22 +431,8 @@
               </div>
               <div style="display:grid;gap:8px">
                 <div class="panel-sub" style="font-weight:900;color:var(--text)">الدفع <span class="mini-note">اختياري</span></div>
-                <div style="display:flex;gap:10px;flex-wrap:wrap">
-                  <label class="checkrow" style="flex:1;align-items:center">
-                    <input id="payUsdInput" type="radio" name="payCurrency" value="USD" checked />
-                    <div style="display:grid;gap:2px">
-                      <div style="font-weight:900">الدولار</div>
-                      <div class="mini-note">مفضل</div>
-                    </div>
-                  </label>
-                  <label class="checkrow" style="flex:1;align-items:center">
-                    <input id="paySypInput" type="radio" name="payCurrency" value="SYP" />
-                    <div style="display:grid;gap:2px">
-                      <div style="font-weight:900">سوري</div>
-                      <div class="mini-note">بسعر صرف يوم</div>
-                      <div class="mini-note" style="color:#b45309;font-weight:800;line-height:1.6">سيتم زيادة سعر صرف كهامش أمان لنا +1 ليرة سورية بسبب تقلبات السعر فقط للمبالغ الكبيرة فوق 300$</div>
-                    </div>
-                  </label>
+                <div class="checkrow" style="align-items:center">
+                  <div style="font-weight:900">سوري</div>
                 </div>
               </div>
               <label style="display:grid;gap:6px">
@@ -623,6 +609,6 @@
         window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
       }
     </script>
-    <script src="js/main.js?v=22"></script>
+    <script src="js/main.js?v=23"></script>
   </body>
 </html>

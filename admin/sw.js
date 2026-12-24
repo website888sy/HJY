@@ -1,11 +1,13 @@
-﻿const CACHE_NAME = 'hjy-admin-cache-v47';
+﻿const CACHE_NAME = 'hjy-admin-cache-v50';
 const urlsToCache = [
   './',
   './index.html',
   './site.html',
   './manifest.json',
   './css/admin.css',
+  './css/admin-pro.css',
   './js/admin.js',
+  './js/admin-pro.js',
   './logo.png',
   './icons/icon-192.png',
   './icons/icon-512.png',

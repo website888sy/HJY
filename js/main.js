@@ -145,8 +145,6 @@ function debounce(fn, ms) {
         locGeneralInput: document.getElementById("locGeneralInput"),
         locDetailInput: document.getElementById("locDetailInput"),
         timeRangeInput: document.getElementById("timeRangeInput"),
-        payUsdInput: document.getElementById("payUsdInput"),
-        paySypInput: document.getElementById("paySypInput"),
         orderNotesInput: document.getElementById("orderNotesInput"),
         termsAgreeInput: document.getElementById("termsAgreeInput"),
         openShippingBtn: document.getElementById("openShippingBtn"),
@@ -5730,7 +5728,7 @@ function debounce(fn, ms) {
               distantRural = document.getElementById("distantRuralInput")?.checked || false;
             }
           }
-          const payCurrency = els.paySypInput.checked ? "سوري" : "الدولار";
+          const payCurrency = "سوري";
           const notes = String(els.orderNotesInput.value ?? "").trim();
           const mapLink = buildMapLink({ gpsLocation, gov, shipType, shipCenter, locGeneral, locDetail });
           const invoiceDetails = {

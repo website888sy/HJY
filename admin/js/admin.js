@@ -163,106 +163,6 @@ const ICONS = {
 const ico = (name, cls='') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 const NO_IMG_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><rect width="100%" height="100%" fill="#f1f5f9"/><text x="50%" y="50%" text-anchor="middle" dy=".35em" font-size="12" fill="#94a3b8" font-family="Arial">لا صورة</text></svg>`);
 window.NO_IMG_SVG = NO_IMG_SVG;
-const PHOTO_SUBDIRS = [
-  '',
-  'BATT-LI','add','bike-battery','bms','electroincs','electroincs/cells','eva','inverter','our-prod',
-  'qiachip','qiachip/home-smart-eq','qiachip/power-supply','qiachip/reciver-remote','qiachip/remote-a','qiachip/remote-b','qiachip/wifi-qiachip',
-  'sensor-smart','smart-home-wifi','wifi-smart-home'
-];
-const PHOTO_EXTS = ['.webp', '.jpg', '.jpeg', '.png', '.avif'];
-function genPhotoCandidates(code, photoField, idx=0) {
-  const list = [];
-  const photoNames = String(photoField || '').split(',').map(s => s.trim()).filter(Boolean);
-  const targetName = photoNames[idx] || (idx === 0 ? code : `${code}-${idx}`);
-  if (photoNames[idx]) {
-    const hasExt = PHOTO_EXTS.some(e => photoNames[idx].toLowerCase().endsWith(e));
-    for (const sub of PHOTO_SUBDIRS) {
-      if (hasExt) list.push(sub ? `../photo/${sub}/${photoNames[idx]}` : `../photo/${photoNames[idx]}`);
-      else for (const ext of PHOTO_EXTS) list.push(sub ? `../photo/${sub}/${photoNames[idx]}${ext}` : `../photo/${photoNames[idx]}${ext}`);
-    }
-  }
-  const base = idx === 0 ? code : `${code}-${idx}`;
-  for (const sub of PHOTO_SUBDIRS) {
-    for (const ext of PHOTO_EXTS) {
-      const p = sub ? `../photo/${sub}/${base}${ext}` : `../photo/${base}${ext}`;
-      if (!list.includes(p)) list.push(p);
-    }
-  }
-  // صورة ثانوية -1 تُستخدم كبديل تلقائي عند غياب الأصلية
-  if (idx === 0 && code) {
-    const secBase = `${code}-1`;
-    for (const sub of PHOTO_SUBDIRS) {
-      for (const ext of PHOTO_EXTS) {
-        const p = sub ? `../photo/${sub}/${secBase}${ext}` : `../photo/${secBase}${ext}`;
-        if (!list.includes(p)) list.push(p);
-      }
-    }
-  }
-  // photo/files.txt index: finds photos in any subfolder (including older uploads)
-  try {
-    const mp = App.photoIndexMap;
-    if (mp instanceof Map && mp.size) {
-      const lookups = [String(code || '').toLowerCase(), String(targetName || '').toLowerCase(), `${String(code || '').toLowerCase()}-1`, `${String(targetName || '').toLowerCase()}-1`];
-      for (const k of lookups) {
-        const arr = k ? mp.get(k) : null;
-        if (!Array.isArray(arr)) continue;
-        for (const rel of arr) {
-          const local = '../' + rel;
-          if (!list.includes(local)) list.push(local);
-          const cfg2 = GH.getCfg();
-          const parts2 = String(cfg2.repo || '').split('/');
-          if (parts2.length >= 2) {
-            const raw = `https://raw.githubusercontent.com/${encodeURIComponent(parts2[0])}/${encodeURIComponent(parts2[1])}/${encodeURIComponent(cfg2.branch || 'main')}/${rel}`;
-            if (!list.includes(raw)) list.push(raw);
-          }
-        }
-      }
-    }
-  } catch {}
-  // GitHub raw fallback: shows photos stored in the repo even when running locally
-  try {
-    const cfg = GH.getCfg();
-    const parts = String(cfg.repo || '').split('/');
-    if (parts.length >= 2) {
-      const rawBase = `https://raw.githubusercontent.com/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}/${encodeURIComponent(cfg.branch || 'main')}`;
-      const snapshot = list.slice();
-      for (const p of snapshot) {
-        const rel = String(p).replace(/^\.\.\//, '');
-        const raw = rel ? `${rawBase}/${rel}` : '';
-        if (raw && !list.includes(raw)) list.push(raw);
-      }
-    }
-  } catch {}
-  return list;
-}
-function pendingProductPhotoData(name) {
-  const clean = String(name || '').replace(/\.webp$/i, '').trim().toLowerCase();
-  if (!clean) return '';
-  const up = (App.photoUploads || []).find((x) => {
-    const p = String(x?.path || '');
-    if (!/^photo\//i.test(p)) return false;
-    const base = p.split('/').pop().replace(/\.webp$/i, '').trim().toLowerCase();
-    return base === clean;
-  });
-  return up ? 'data:image/webp;base64,' + up.base64 : '';
-}
-function adminPhotoSrcWithBust(src) {
-  const s = String(src || '');
-  if (!s || /^(data:|blob:)/i.test(s)) return s;
-  const v = App.photoCacheBust || Date.now();
-  return s + (s.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(v));
-}
-window.__adminImgFallback = function(img) {
-  try {
-    if (!(img instanceof HTMLImageElement)) return;
-    const raw = img.getAttribute('data-src-list');
-    const list = raw ? JSON.parse(raw) : [];
-    const idx = Number(img.getAttribute('data-src-idx') || '0');
-    if (!Array.isArray(list) || list.length === 0 || idx >= list.length - 1) { img.onerror = null; img.src = NO_IMG_SVG; return; }
-    img.setAttribute('data-src-idx', String(idx + 1));
-    img.src = String(list[idx + 1]);
-  } catch { img.onerror = null; img.src = NO_IMG_SVG; }
-};
 function normalizeProduct(p) {
   if (!p) return {};
   const n = {};
@@ -721,11 +621,20 @@ const App = {
 
   /* Build a global code -> product index across ALL CSVs + refresh counts */
   async buildGlobalIndex() {
+    // Ensure the photo index is available so image fallback stays bounded.
+    if (!this.photoIndexMap) { try { await this.loadPhotoIndex(); } catch {} }
     const map = new Map();
     const stats = {};
-    for (const f of (this.csvFiles || [])) {
+    const files = Array.from(this.csvFiles || []);
+    // Local-first data: fetch all files in parallel instead of waiting one by one.
+    const raws = await Promise.all(files.map(async (f) => {
       let raw = null;
       try { raw = await this.getCsvText('data-csv/' + f); } catch {}
+      return raw;
+    }));
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const raw = raws[i];
       let count = 0;
       if (raw) {
         const prods = smartParseCsv(raw);
@@ -3196,7 +3105,7 @@ const Products = {
   },
   onSearchInput() {
     clearTimeout(this._searchTimer);
-    this._searchTimer = setTimeout(() => this.renderTable(), 250);
+    this._searchTimer = setTimeout(() => this.renderTable(), 140);
   },
 
   /* ---------- HIDE PRICES (eye toggle) ---------- */

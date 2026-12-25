@@ -1,0 +1,215 @@
+# ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
+
+> اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
+> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=18`, `main.js?v=25`, `sw.js hjy-site-v27`.
+
+---
+
+## 1) نظرة عامة
+
+```text
+GitHub Pages (static)
+  ├─ index.html  ← SPA عربي RTL
+  ├─ css/main.css
+  ├─ js/main.js
+  ├─ sw.js + manifest.json (PWA)
+  ├─ data/                   إعدادات عامة (CSV/TXT/JSON)
+  ├─ data-csv/               منتجات (CSV متعددة + files.txt)
+  ├─ photo/                  صور المنتجات + files.txt
+  ├─ about/ , QA/            محتوى نصي
+  └─ customer_photo/ , photo-stouk/
+
+جهاز المستخدم المحلي
+  ├─ admin/server.py         خادم محلي 127.0.0.1:8333
+  ├─ admin/index.html        لوحة الإدارة الرئيسية
+  ├─ admin/site.html         إدارة صفحات الموقع
+  ├─ admin/js/admin.js       منطق ADMIN الأساسي
+  ├─ admin/js/admin-photo-utils.js  وحدة الصور (مستخرجة)
+  ├─ admin/js/admin-pro.js   طبقة التفاعل/اللمسات
+  ├─ admin/css/admin.css + admin-pro.css
+  ├─ admin/js/vendor/        Tailwind Play + PapaParse محليًا
+  └─ LocalSync + drafts      تعديلات محلية تُنشر عبر «نشر التعديلات»
+
+GitHub
+  ├─ main branch (website888sy/HJY)
+  ├─ GitHub Pages build
+  ├─ GitHub Actions: تحديث data/usd-rate.json مرتين يوميًا
+  └─ GitHub API: القراءة/النشر (Token محلي في admin/github-settings.json)
+```
+
+**لا يوجد backend للبيانات**: الموقع يقرأ ملفات ثابتة. الطلبات تُنسخ/تُرسل عبر واتساب/تيليغرام/النسخ كما في الكود.
+
+---
+
+## 2) الموقع العام (`index.html` + `css/main.css` + `js/main.js`)
+
+### 2.1 التوجيه (Routing)
+- SPA يعتمد على الهاش (`location.hash`) و`applyHashRoute()`.
+- المسارات الأساسية: `home`, `shop`, `shop&cat=...`, `product=CODE`, `checkout`, `info=...`, `qa`, `orders`.
+- `setHash()` / `setShopHashWithCategory()` تغيّر الهاش، و`hashchange` يعيد الرسم.
+- بعض قيم `info` تُحوَّل إلى slug (مثل `فروع مسارات` → `masarat-branches`) وتُفك عبر خريطة `hjyHashValue("info", ...)`.
+
+### 2.2 الإقلاع (Boot) — `loadProducts(fxPromise)`
+1. `index.html` يحمّل `main.js` في نهاية الصفحة.
+2. في نهاية `main.js`:
+   - يبدأ `loadFxRate()` (سعر الصرف) بالتوازي.
+   - يبدأ `loadProducts(fxPromise)`.
+   - يبدأ `loadAboutIndex()`, `loadQaIndex()`, `loadPromoText()`.
+3. داخل `loadProducts`:
+   - يبدأ `loadCategorization()` (categories.csv + SubcategoriesA/B بالتوازي).
+   - يبدأ `loadPhotoIndex()` (فهرس الصور؛ Promise مشترك).
+   - `resolveDataFiles()`: manifest + GitHub listing (بسقف 1.2 ثانية لقائمة API).
+   - جلب كل ملفات CSV بالتوازي عبر `Promise.all`.
+   - تحليل CSV وبناء `state.allProducts` بعد انتظار الفئات.
+   - انتظار `photoPromise` + `fxPromise` قبل أول رسم.
+   - `renderHome()`, `applyHashRoute()`, إخفاء شاشة الإقلاع.
+
+### 2.3 مصادر البيانات
+
+| المسار | الغرض |
+|---|---|
+| `data-csv/files.txt` | فهرس ملفات المنتجات (سطر لكل ملف) |
+| `data-csv/*.csv` | منتجات: أعمدة متوقعة `code;name;about1;about2;price;photo;dis` (الفاصل يحدده `parseCsvText`) |
+| `data/categories.csv` | أعمدة خاصة: `منتهي كمية`, `رائج`, `صفحة رئيسية` + أعمدة فئات |
+| `data/SubcategoriesA.csv` | الفئات الرئيسية → الفئات الفرعية |
+| `data/SubcategoriesB.csv` | الفئات الفرعية → أكواد المنتجات |
+| `data/home.txt` | أكواد المنتجات الرئيسية (بالترتيب) |
+| `data/promo.txt`, `what_new.txt`, `new_offer.txt` | نصوص العرض/الجديد |
+| `data/governorates.csv`, `carriers.csv`, `branches.csv` | بيانات الشحن |
+| `data/usd-rate.json` | سعر صرف USD/SYP (محدّث عبر GitHub Actions) |
+| `data/about_files.txt`, `data/qa_files.txt` | فهارس ملفات `about/` و`QA/` |
+| `photo/files.txt` | فهرس صور المنتجات |
+| `data-csv/hot-price.csv`, `out_products.csv` | ملفات قديمة/مساندة (راجع الكود قبل الاعتماد عليها) |
+
+### 2.4 السعر والعملة
+- `loadFxRate()` يقرأ `data/usd-rate.json` (مهلة 5 ثوانٍ، ثم `FX_FALLBACK_RATE` = 153).
+- `effectiveFxRate()` = `state.fxRate` أو fallback.
+- `toSyp(usd)` = `Math.round(usd * rate)`.
+- `sypText(usd)` و`sypRangeText(low, high)` هما المسؤولان عن عرض السعر.
+- `productPriceInfo(p)`:
+  - `high` = سعر qty=1 (بعد قواعد `dis` إن وجدت).
+  - `low` = أقل سعر بعد تطبيق أفضل قاعدة كمية.
+  - إن وُجد نطاق حقيقي → `sypRangeText(low, high)`، وإلا `sypText(high)`.
+- قواعد `dis`: صيغة النسبة `qty P = percent%` وصيغة السعر `qty +p = price` مع ملاحظات بين علامات تنصيص أو `--...--`.
+- الأسعار في الموقع بالليرة السورية فقط؛ لا تُعرض USD في البطاقات.
+
+### 2.5 البحث والفلاتر والعرض
+- البحث عام من أي قسم (`buildSearchTokens` + مطابقة تقريبية).
+- الفلتر `applyFilters()`:
+  - `FAVORITES` → المفضلة.
+  - `HOT` → `isHotCode(code)` (من `state.hotSet`).
+  - `OUT` → `p.isOut` (من `state.outSet`).
+  - `CAT:...` / `SUB:...` → الفئات.
+- ترتيب النتائج: المتاح أولًا ثم غير المتوفر.
+- `renderCard(p, eager)` هي دالة بطاقة المنتج (تُستخدم في الرئيسية والمتجر والأقسام والمفضلة).
+  - تضيف `is-hot` إذا كان المنتج HOT، و`is-out` إذا كان `isOut`، مع `data-hot` و`data-out`.
+  - زر الإضافة يكون معطلًا ونصه «منتهي الكمية» للمنتج غير المتوفر.
+- `renderMiniProductCard(p)` بطاقات المنتجات المقترحة داخل صفحة المنتج؛ تدعم `is-out` أيضًا.
+- أوضاع العرض: `default`, `grid`, `compact`, `brief`, `list` (عبر `state.viewMode`).
+
+### 2.6 تنسيقات الحالة (Design Tokens)
+في `:root` داخل `css/main.css`:
+- `--royal-gold: #d9a21b` / `--royal-gold-deep: #7a4d00` / `--royal-gold-soft: #fff9e6`: للعروض المغرية.
+- `--out-stock-gray: #9ca3af`: حدود المنتجات غير المتوفرة.
+- `--primary`, `--primary-2`, `--primary-3`, `--danger`, `--success`, `--border`, `--muted`, `--shadow`, `--ring`.
+
+قواعد الحالة الحالية:
+- `.card.is-hot` / `.card[data-hot="true"]`: حدود `2px solid var(--royal-gold)`، **بدون box-shadow** (لا توهج).
+- `.card.is-out`: حدود `1px solid var(--out-stock-gray)`، بدون توهج؛ تتغلب على `is-hot` عند اجتماعهما.
+- `.hot-badge`: شارة «مميز» بلون ذهبي ملكي.
+- `.pill.pill-hot` (عروض مغرية) و`.pill.pill-out` (منتهي كمية): تُطبَّق على أزرار الفئات في الشريط العلوي (إن وُجد) وقائمة الفئات الجانبية `#catsSidebarList`، بما في ذلك حالة `aria-pressed="true"`.
+- زر واتساب في الشريط العلوي: النص الظاهر «واتساب» فقط.
+
+### 2.7 الشحن والفروع
+- `loadShippingData()` يقرأ `governorates.csv`, `carriers.csv`, `branches.csv`.
+- `branches.csv` فاصل `;`: `company;governorate;branch;note`.
+- `renderCompanyBranchesPage(company)`:
+  - `branchPageState.gov` يبدأ فارغًا (لا محافظة افتراضية).
+  - `branchPageResultsHtml()`:
+    - بدون اختيار وبدون بحث → رسالة اختيار المحافظة.
+    - بحث بدون اختيار → نتائج من كل المحافظات.
+    - `__ALL__` → كل المجموعات.
+    - محافظة محددة → فروعها + محافظات أخرى (حسب البحث/الطي).
+  - CSS الفروع في `css/main.css` (قسم COMPANY BRANCHES PAGE + BRANCH PAGE SEARCH).
+- `renderCompanyFooterLinks()`:
+  - يبني روابط قسم «فروع الشحن» في الفوتر من `state.carriers` + الشركات الموجودة في `state.branches`.
+  - يعرض اسم الشركة فقط، ويخفي العمود `#footerBranchesCol` إذا لا توجد شركات.
+
+### 2.8 الصور
+- `loadPhotoIndex()` (Promise مشترك) يحمّل `photo/files.txt` (أو GitHub API عند الفشل) ويبني `photoIndexMap` (مفتاح lowercase للاسم بدون امتداد → مسارات).
+- `buildPhotoCandidates(code, extraCodes, isThumb)`:
+  - يجرّب `thumb_` أولًا عند `isThumb=true` ثم الاسم الأصلي.
+  - يستخدم فهرس الصور أولًا؛ إن وُجد الفهرس فلا يخمّن مسارات مفقودة.
+  - يضيف `-1` كصورة ثانوية.
+  - الحد الأقصى 24 رابطًا.
+- `window.__hjyImgFallback` يجرّب الروابط التالية عند فشل الصورة ثم يعرض `PLACEHOLDER_IMG`.
+
+### 2.9 الطلب والفاتورة
+- السلة في `state.cart` (localStorage).
+- `buildInvoiceText(details)` يبني نص الفاتورة/الطلب.
+- **لا يوجد سطر دفع** في الفاتورة، ولا `payCurrency` (أُزيل 2026-12-26).
+- رابط الخريطة يُضاف فقط إذا ضغط العميل «ارسل موقعي» (GPS) وبصيغة `https://www.google.com/maps?q=lat,lng`.
+- إرسال الطلب يعتمد على واتساب/النسخ/التخزين المحلي حسب التدفق الحالي في `js/main.js`.
+
+### 2.10 Service Worker (`sw.js`)
+- `VERSION = "hjy-site-v27"`.
+- `STATIC_CACHE` و`PHOTO_CACHE` مشتقان من الإصدار.
+- استراتيجية الطلبات:
+  - **Navigation:** network-first مع مهلة 1.8 ثانية ثم cached `index.html` وتحديث بالخلفية.
+  - **JS/CSS:** stale-while-revalidate (cached فورًا + تحديث بالخلفية) مع الاعتماد على `?v=` في HTML.
+  - **الصور/الأصول الثابتة:** cache-first؛ تُجلب من الشبكة فقط عند عدم وجودها.
+- `index.html` يستدعي `serviceWorker.register('sw.js')` عند `load`.
+
+---
+
+## 3) لوحة الإدارة (`admin/`) — لا تُعدّل إلا بطلب
+
+- **الخادم:** `admin/server.py` على `127.0.0.1:8333`؛ يخدم الملفات المحلية ونقاط النهاية المحلية (منها إعدادات GitHub وسعر الصرف).
+- **الصفحات:** `admin/index.html` (المنتجات/الأقسام/الشحن/الصور/الإعدادات)، `admin/site.html` (صفحات الموقع).
+- **الوحدات:**
+  - `admin/js/admin.js` — المنطق الرئيسي (كبير؛ قيد التقسيم التدريجي).
+  - `admin/js/admin-photo-utils.js` — `genPhotoCandidates`، معاينة الصور المعلّقة، fallback.
+  - `admin/js/admin-pro.js` + `admin/css/admin-pro.css` — طبقة الشكل Soft Pro والتفاعلات.
+  - `admin/css/admin.css` — تنسيقات قديمة تُحمّل أولًا.
+  - `admin/js/vendor/tailwind-play.min.js` + `papaparse.min.js` — مكتبات محلية.
+- **المسودات والنشر:**
+  - كل تعديل يُحفظ محليًا (LocalSync/drafts) ويظهر كـ «تعديلات غير منشورة».
+  - لا يُرفع لـ GitHub إلا بزر «نشر التعديلات».
+  - تعدد النوافذ محمي عبر `BroadcastChannel('hjy_admin_publish')`.
+- **الصور:** `genPhotoCandidates` في `admin-photo-utils.js` محدود بـ 24 رابطًا ويعتمد على `App.photoIndexMap`.
+- **الكاش:** `admin/sw.js` يحمل `CACHE_NAME = 'hjy-admin-cache-v51'`؛ يجب رفعه عند تغيير أصول ADMIN.
+- **الفحص:** `admin/check_data.py` يتحقق من فهارس المنتجات/الصور/about/QA/الأيقونات.
+
+---
+
+## 4) النشر (Deployment)
+
+- **GitHub Pages** يبني من `main`؛ التحقق عبر:
+  `GET /repos/website888sy/HJY/pages/builds/latest` (يتطلب Token).
+- **GitHub Actions:** `.github/workflows/update-usd-rate.yml` يشغّل `sy-api/update_rate.py` مرتين يوميًا ويحدّث `data/usd-rate.json`. يستخدم `secrets.SPTODAY_API_KEY`.
+- **نشر الكود من وكيل:** عبر GitHub Contents API بملفات محددة فقط، مع `sha` الحالي للتحديث، ثم انتظار `built`.
+- **ملفات لا تُرفع:** `admin/github-settings.json`, `token-github.txt`, `admin/venv/**`, `admin/.runtime/**`, ومجلدات النسخ الاحتياطية غير المطلوبة.
+
+---
+
+## 5) التوثيق
+
+| الملف | الدور |
+|---|---|
+| `AGENTS.md` | عقد الوكلاء: القواعد، البروتوكول، قائمة الإنجاز |
+| `docs/ARCHITECTURE.md` | هذا الملف: الخريطة التقنية وتدفق البيانات |
+| `PROJECT_LOG.md` | سجل القرارات والتعديلات التاريخي (أحدث مدخل في الأعلى) |
+| `README.md` | نظرة عامة بشرية + التشغيل السريع + روابط التوثيق |
+
+عند أي تعديل مستقبلي: حدّث `PROJECT_LOG.md` أولًا، ثم `README.md`/`ARCHITECTURE.md` عند الحاجة.
+
+---
+
+## 6) قيود وديون تقنية معروفة
+
+- `js/main.js` ملف كبير (Monolith) — التقسيم التدريجي ممكن لكنه يحتاج اختبارًا دقيقًا.
+- `admin/js/admin.js` كبير أيضًا؛ بدأ فصله (`admin-photo-utils.js`, `admin-pro.js`).
+- صور المنتجات تُستخدم كاملة (لا توجد `thumb_` فعلية بعد)؛ تحسين الصور المصغرة فكرة لاحقة.
+- Google Analytics خارجي (async) وأداء أول زيارة يتأثر بشبكة العميل.
+- لا يوجد Git محلي؛ التتبع يعتمد على GitHub + سجلات المشروع.
+- بعض ملاحظات `README`/`PROJECT_LOG` القديمة تاريخية وقد لا تعكس الحالة الحالية؛ **الأحدث في الأعلى هو المرجع**.

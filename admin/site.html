@@ -13,9 +13,10 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
+<script src="js/vendor/tailwind-play.min.js"></script>
+<script src="js/vendor/papaparse.min.js"></script>
 <script>
   tailwind.config = {
     theme: { extend: { colors: { primary: '#4f46e5', primaryDark: '#4338ca', accent: '#f59e0b', danger: '#e11d48', success: '#10b981' } } }
@@ -401,7 +402,8 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
   }
 </script>
-<script src="js/admin.js?v=48"></script>
+<script src="js/admin-photo-utils.js?v=1"></script>
+<script src="js/admin.js?v=49"></script>
 <script src="js/admin-pro.js?v=3"></script>
 </body>
 </html>

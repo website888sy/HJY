@@ -2682,7 +2682,7 @@ function debounce(fn, ms) {
         
         const buildPill = (cat, label) => {
           const on = c === cat;
-          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : "";
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : "";
           return `<button class="pill${tone}" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
@@ -2719,7 +2719,7 @@ function debounce(fn, ms) {
         const buildSidebarPill = (cat, label) => {
           if (searchTerm && !label.toLowerCase().includes(searchTerm)) return '';
           const on = c === cat;
-          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : "";
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : "";
           return `<button class="pill${tone}" style="width: 100%; text-align: right; border-radius: 8px; padding: 12px; margin-bottom: 5px;" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 

@@ -11,6 +11,10 @@
         --primary-3: #057bb8;
         --danger: #c62828;
         --success: #0f8a3a;
+        --royal-gold: #d9a21b;
+        --royal-gold-deep: #7a4d00;
+        --royal-gold-soft: #fff9e6;
+        --out-stock-gray: #9ca3af;
         --ring: 0 0 0 4px rgba(25, 183, 255, 0.22);
         --radius: 14px;
         --promo: #0aa0ea;
@@ -296,6 +300,31 @@
         background: rgba(25, 183, 255, 0.14);
         box-shadow: var(--ring);
       }
+      /* Royal golden style for "عروض مغرية" and gray style for "منتهي كمية" */
+      .pill.pill-hot {
+        background: linear-gradient(135deg, #fff9e6 0%, #f6e2a8 100%);
+        color: var(--royal-gold-deep);
+        border-color: var(--royal-gold);
+        box-shadow: none;
+      }
+      .pill.pill-hot[aria-pressed="true"] {
+        background: linear-gradient(135deg, #e8b923 0%, #c98b0b 100%);
+        color: #3d2600;
+        border-color: #b8860b;
+        box-shadow: none;
+      }
+      .pill.pill-out {
+        background: #f3f4f6;
+        color: #6b7280;
+        border-color: #c7ccd4;
+        box-shadow: none;
+      }
+      .pill.pill-out[aria-pressed="true"] {
+        background: #dcdfe5;
+        color: #4b5563;
+        border-color: var(--out-stock-gray);
+        box-shadow: none;
+      }
       
       .cats-sidebar-backdrop {
         position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9998;
@@ -467,8 +496,21 @@
         min-height: 300px;
       }
       .card[data-hot="true"] {
-        border-color: rgba(198, 40, 40, 0.55);
-        box-shadow: 0 0 0 2px rgba(198, 40, 40, 0.12), 0 10px 26px rgba(198, 40, 40, 0.14);
+        border-color: var(--royal-gold);
+        box-shadow: none;
+      }
+      .card .hot-badge {
+        position: absolute;
+        inset-inline-end: 10px;
+        inset-block-start: 10px;
+        z-index: 2;
+        font-weight: 900;
+        font-size: 12px;
+        color: var(--royal-gold-deep);
+        background: #fffdf5;
+        border: 1px solid rgba(217, 162, 27, 0.65);
+        border-radius: 999px;
+        padding: 6px 10px;
       }
       .thumb {
         width: 100%;
@@ -826,7 +868,12 @@
         padding: 12px;
       }
       .card.is-hot {
-        border: 2px solid var(--danger);
+        border: 2px solid var(--royal-gold);
+        box-shadow: none;
+      }
+      .card.is-out {
+        border: 1px solid var(--out-stock-gray);
+        box-shadow: none;
       }
       .field-row {
         position: relative;

@@ -42,7 +42,7 @@
       gtag('js', new Date());
       gtag('config', 'G-R0TNDNSFXQ');
     </script>
-    <link rel="stylesheet" href="css/main.css?v=19">
+    <link rel="stylesheet" href="css/main.css?v=20">
   </head>
   <body>
     <div class="cats-sidebar-backdrop" id="catsSidebarBackdrop"></div>
@@ -120,7 +120,7 @@
             </div>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
               <button class="btn btn-ghost" id="goShopBtn" type="button">التسوق</button>
-              <button class="btn btn-ghost btn-square" id="homeFavoritesBtn" type="button" aria-label="المفضلة">♥</button>
+              <button class="btn btn-ghost btn-fav btn-square" id="homeFavoritesBtn" type="button" aria-label="المفضلة">♥</button>
             </div>
           </div>
           <div class="status" id="homeStatus" aria-hidden="true"></div>
@@ -622,6 +622,6 @@
         window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
       }
     </script>
-    <script src="js/main.js?v=26"></script>
+    <script src="js/main.js?v=27"></script>
   </body>
 </html>

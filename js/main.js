@@ -1070,9 +1070,11 @@ function debounce(fn, ms) {
         return `${toSyp(lowUsd).toLocaleString("en-US")}-${toSyp(highUsd).toLocaleString("en-US")} ل.س`;
       }
       async function loadFxRate() {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
         try {
           const url = new URL(CONFIG.FX_RATE_URL || "data/usd-rate.json", document.baseURI).href + "?v=" + Date.now();
-          const res = await fetch(url, { cache: "no-store" });
+          const res = await fetch(url, { cache: "no-store", signal: controller ? controller.signal : undefined });
           if (!res.ok) throw new Error("HTTP " + res.status);
           const data = await res.json();
           if (!data || data.ok === false) throw new Error("bad rate file");
@@ -1085,6 +1087,8 @@ function debounce(fn, ms) {
         } catch {
           state.fxRate = Number(CONFIG.FX_FALLBACK_RATE) || 153;
           state.fxReady = false;
+        } finally {
+          if (timer) clearTimeout(timer);
         }
       }
       function marketingOldPrice(price) {
@@ -1448,15 +1452,29 @@ function debounce(fn, ms) {
             out.push(key);
           }
         };
-        // 1) manifest (files.txt)
+        // 1) manifest (files.txt) + GitHub directory listing in parallel.
+        // The manifest is enough for normal loads; the API listing is only a
+        // union fallback and gets a short cap so a slow API never blocks the site.
         const manifestUrls = Array.isArray(CONFIG.DATA_MANIFEST_URLS) ? CONFIG.DATA_MANIFEST_URLS : [];
-        const res = await fetchTextFirstAvailable(manifestUrls, 60 * 1000);
+        const manifestPromise = fetchTextFirstAvailable(manifestUrls, 60 * 1000);
+        const ghListPromise = (async () => {
+          if (!CONFIG.GITHUB_AUTO_LIST) return [];
+          let timer = null;
+          try {
+            return await Promise.race([
+              listGithubCsvFiles().catch(() => []),
+              new Promise((resolve) => { timer = setTimeout(() => resolve([]), 1200); }),
+            ]);
+          } catch {
+            return [];
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        })();
+        const [res, ghFiles] = await Promise.all([manifestPromise, ghListPromise]);
         if (res) add(parseDataManifestText(res.text));
-        // 2) GitHub actual directory listing (union — never miss a renamed/new file)
-        if (CONFIG.GITHUB_AUTO_LIST) {
-          try { add(await listGithubCsvFiles()); } catch {}
-        }
-        // 3) static fallback list
+        add(ghFiles);
+        // 2) static fallback list
         const fallback = Array.isArray(CONFIG.DATA_FILES) ? CONFIG.DATA_FILES : [];
         add(fallback);
         return out.length ? out : fallback;
@@ -1510,47 +1528,53 @@ function debounce(fn, ms) {
         }
         return [];
       }
-      async function loadPhotoIndex() {
-        if (photoIndexLoaded) return;
+      let photoIndexPromise = null;
+      function loadPhotoIndex() {
+        if (photoIndexPromise) return photoIndexPromise;
         photoIndexLoaded = true;
-        if (!CONFIG.PHOTO_AUTO_LIST) return;
-        const dir = String(CONFIG.PHOTO_DIR ?? "photo").trim() || "photo";
-        const exts = Array.isArray(CONFIG.PHOTO_EXTS) ? CONFIG.PHOTO_EXTS : ["webp", "png", "jpg", "jpeg", "gif"];
-        const max = Math.max(0, Number(CONFIG.PHOTO_MAX_FILES) || 0) || 4000;
-        let cacheMs = Math.max(0, Number(CONFIG.PHOTO_INDEX_CACHE_MS) || 30 * 60 * 1000);
-        const ghPages = String(location.hostname || "").toLowerCase().endsWith(".github.io");
-        if (ghPages && !wantsNoCache()) cacheMs = Math.min(cacheMs, 60 * 1000);
-        const cacheKey = `hjy_photo_index_v2::${dir}`;
-        const prev = cacheMs ? getCachedText(cacheKey, cacheMs) : null;
-        let list = [];
-        if (prev) {
+        photoIndexPromise = (async () => {
           try {
-            const parsed = JSON.parse(prev);
-            if (Array.isArray(parsed)) list = parsed;
+            if (!CONFIG.PHOTO_AUTO_LIST) return;
+            const dir = String(CONFIG.PHOTO_DIR ?? "photo").trim() || "photo";
+            const exts = Array.isArray(CONFIG.PHOTO_EXTS) ? CONFIG.PHOTO_EXTS : ["webp", "png", "jpg", "jpeg", "gif"];
+            const max = Math.max(0, Number(CONFIG.PHOTO_MAX_FILES) || 0) || 4000;
+            let cacheMs = Math.max(0, Number(CONFIG.PHOTO_INDEX_CACHE_MS) || 30 * 60 * 1000);
+            const ghPages = String(location.hostname || "").toLowerCase().endsWith(".github.io");
+            if (ghPages && !wantsNoCache()) cacheMs = Math.min(cacheMs, 60 * 1000);
+            const cacheKey = `hjy_photo_index_v2::${dir}`;
+            const prev = cacheMs ? getCachedText(cacheKey, cacheMs) : null;
+            let list = [];
+            if (prev) {
+              try {
+                const parsed = JSON.parse(prev);
+                if (Array.isArray(parsed)) list = parsed;
+              } catch {}
+            }
+            if (list.length === 0) {
+              // 1) manifest files first (avoids GitHub API rate limits)
+              list = await loadPhotoIndexFromManifest(dir, exts);
+              // 2) fallback to GitHub API recursive listing
+              if (list.length === 0) {
+                try {
+                  list = await listGithubFilesRecursive(dir, exts, max);
+                } catch {}
+              }
+              if (list.length) setCachedText(cacheKey, JSON.stringify(list));
+            }
+            if (!list.length) return;
+            const map = new Map();
+            for (const path of list) {
+              const p = String(path ?? "").trim().replace(/\\/g, "/");
+              const k = normalizePhotoKeyFromPath(p);
+              if (!k) continue;
+              const arr = map.get(k) || [];
+              arr.push(p);
+              map.set(k, arr);
+            }
+            photoIndexMap = map;
           } catch {}
-        }
-        if (list.length === 0) {
-          // 1) manifest files first (avoids GitHub API rate limits)
-          list = await loadPhotoIndexFromManifest(dir, exts);
-          // 2) fallback to GitHub API recursive listing
-          if (list.length === 0) {
-            try {
-              list = await listGithubFilesRecursive(dir, exts, max);
-            } catch {}
-          }
-          if (list.length) setCachedText(cacheKey, JSON.stringify(list));
-        }
-        if (!list.length) return;
-        const map = new Map();
-        for (const path of list) {
-          const p = String(path ?? "").trim().replace(/\\/g, "/");
-          const k = normalizePhotoKeyFromPath(p);
-          if (!k) continue;
-          const arr = map.get(k) || [];
-          arr.push(p);
-          map.set(k, arr);
-        }
-        photoIndexMap = map;
+        })();
+        return photoIndexPromise;
       }
       function buildPhotoCandidates(code, extraCodes, isThumb = false) {
         const c = String(code ?? "").trim();
@@ -1618,7 +1642,7 @@ function debounce(fn, ms) {
           // no indexed photo, return an empty list instead of probing dozens of
           // missing folders/extensions (that caused a storm of 404s).
           // Direct path guessing below is only used when the index is unavailable.
-          return out;
+          return out.slice(0, 24);
         }
 
         for (const dir of CONFIG.PHOTO_DIRS) {
@@ -1648,6 +1672,7 @@ function debounce(fn, ms) {
           if (!k || used.has(k)) continue;
           used.add(k);
           uniq.push(k);
+          if (uniq.length >= 24) break;
         }
         return uniq;
       }
@@ -3418,7 +3443,6 @@ function debounce(fn, ms) {
           }
         }
         if (details.mapLink) lines.push(`موقع على الخريطة: ${String(details.mapLink)}`);
-        lines.push(`الدفع: ${String(details.payCurrency || "—")}`);
         lines.push(`ملاحظات: ${String(details.notes || "—")}`);
         lines.push(``);
         lines.push(`----------------`);
@@ -3477,7 +3501,11 @@ function debounce(fn, ms) {
         state.homeProducts = [];
         state.categories = [];
         
-        const res = await fetchTextCached("data/categories.csv", 60 * 1000);
+        const [res, resA, resB] = await Promise.all([
+          fetchTextCached("data/categories.csv", 60 * 1000),
+          fetchTextCached("data/SubcategoriesA.csv", 60 * 1000),
+          fetchTextCached("data/SubcategoriesB.csv", 60 * 1000),
+        ]);
         if (!res) return;
         
         const table = parseCsvText(res.text);
@@ -3525,8 +3553,6 @@ function debounce(fn, ms) {
         // Load the hierarchical subcategories (SubcategoriesA.csv + SubcategoriesB.csv)
         state.mainCategories = [];
         try {
-          const resA = await fetchTextCached("data/SubcategoriesA.csv", 60 * 1000);
-          const resB = await fetchTextCached("data/SubcategoriesB.csv", 60 * 1000);
           const tabA = resA ? parseCsvText(resA.text) : null;
           const tabB = resB ? parseCsvText(resB.text) : null;
           const mains = [];
@@ -3896,7 +3922,7 @@ function debounce(fn, ms) {
         state.homeProducts = [...available, ...outOfStock];
         setHomeStatus("", false);
       }
-      async function loadProducts() {
+      async function loadProducts(fxPromise = null) {
         const baseText = "جاري تحميل المنتجات , انتظر قليلاً";
         setHomeStatus(baseText, false);
         let stillLoading = true;
@@ -3904,19 +3930,27 @@ function debounce(fn, ms) {
           if (!stillLoading) return;
           setHomeStatus(`${baseText}. يبدو الانترنيت لديك بطيء , شارفت العملية على الانتهاء......`, false);
         }, 3000);
-        setBootProgress(20);
+        setBootProgress(15);
         try {
-          await loadCategorization();
-          setBootProgress(35);
+          // Start independent network work together: categories, photo index,
+          // and the data-file manifest. CSVs are then fetched in parallel.
+          const catPromise = loadCategorization().catch(() => {});
+          const photoPromise = loadPhotoIndex();
           const dataFiles = await resolveDataFiles();
+          await catPromise;
+          setBootProgress(30);
           if (!Array.isArray(dataFiles) || dataFiles.length === 0) throw new Error("NO_DATA_FILES");
           const productsByCode = new Map();
           const dataMaxAgeMs = 10 * 60 * 1000;
           let fetchedOk = 0;
           let parsedOk = 0;
           let rowsOk = 0;
-          for (const file of dataFiles) {
-            const got = await fetchTextFirstAvailable([file], dataMaxAgeMs);
+          const fetchedTexts = await Promise.all(dataFiles.map(async (file) => {
+            try { return await fetchTextFirstAvailable([file], dataMaxAgeMs); } catch { return null; }
+          }));
+          setBootProgress(55);
+          for (let fileIndex = 0; fileIndex < dataFiles.length; fileIndex++) {
+            const got = fetchedTexts[fileIndex];
             if (!got) continue;
             fetchedOk++;
             const table = parseCsvText(got.text);
@@ -3980,10 +4014,13 @@ function debounce(fn, ms) {
           loadNewOffer();
           loadWhatNew();
           loadHomeCodes();
-          // Load the photo index BEFORE the first render so the page uses
-          // real filenames instead of probing thumb_*.webp files that may not
-          // exist (that probing caused hundreds of harmless 404s).
-          await loadPhotoIndex().catch(() => {});
+          // Wait for the photo index + exchange rate before the first render.
+          // Both were started in parallel with the CSV fetches above.
+          setBootProgress(80);
+          await Promise.all([
+            photoPromise.catch(() => {}),
+            fxPromise ? fxPromise.catch(() => {}) : Promise.resolve(),
+          ]);
           renderHome();
           applyHashRoute();
           setBootProgress(100);
@@ -4317,9 +4354,17 @@ function debounce(fn, ms) {
       function branchPageResultsHtml() {
         const { list, groups, govs } = branchPageData;
         const query = String(branchPageState.query || "").trim();
-        const selected = String(branchPageState.gov || govs[0] || "");
+        const rawSelected = String(branchPageState.gov || "");
+        const selected = rawSelected === "__ALL__" || groups.has(rawSelected) ? rawSelected : "";
         if (!list.length) return `<div class="branches-empty">لا توجد فروع مضافة لهذه الشركة حاليًا.</div>`;
-        if (selected === "__ALL__") {
+        // الزائر هو من يختار المحافظة: لا نحدد أي منطقة افتراضيًا.
+        if (!selected && !query) {
+          return `<div class="branches-empty branches-pick-prompt">
+            <div class="branches-pick-title">اختر محافظة لعرض الفروع</div>
+            <div class="branches-pick-sub">اختر محافظة من الأعلى، أو اضغط «الكل» لعرض جميع الفروع${govs.length ? ` (${govs.length} محافظة)` : ""}.</div>
+          </div>`;
+        }
+        if (selected === "__ALL__" || (!selected && query)) {
           let html = `<div class="branches-section-label">${query ? "نتائج البحث في كل المحافظات" : "كل المحافظات"}</div>`;
           let first = true;
           for (const [gov, rows] of groups) {
@@ -4406,10 +4451,10 @@ function debounce(fn, ms) {
         branchPageData.govs = govs;
         branchPageState.company = name;
         if (!sameCompany) {
-          branchPageState.gov = govs[0] || "__ALL__";
+          branchPageState.gov = "";
           branchPageState.query = "";
-        } else if (!branchPageState.gov || (!groups.has(branchPageState.gov) && branchPageState.gov !== "__ALL__")) {
-          branchPageState.gov = govs[0] || "__ALL__";
+        } else if (branchPageState.gov && branchPageState.gov !== "__ALL__" && !groups.has(branchPageState.gov)) {
+          branchPageState.gov = "";
         }
         const selected = branchPageState.gov;
         const first3 = govs.slice(0, 3);
@@ -4811,13 +4856,18 @@ function debounce(fn, ms) {
       function renderCompanyFooterLinks() {
         const box = els.footerCompanyLinks;
         if (!(box instanceof HTMLElement)) return;
-        const list = state.carriers.length ? state.carriers : [];
+        const col = document.getElementById("footerBranchesCol");
+        const carriers = (state.carriers || []).map((c) => String(c ?? "").trim()).filter(Boolean);
+        const branchCompanies = (state.branches || []).map((b) => String(b?.company ?? "").trim()).filter(Boolean);
+        const list = Array.from(new Set([...carriers, ...branchCompanies]));
         if (!list.length) {
           box.innerHTML = "";
+          if (col instanceof HTMLElement) col.style.display = "none";
           return;
         }
+        if (col instanceof HTMLElement) col.style.display = "";
         box.innerHTML = list.map((c) => (
-          `<button class="footer-link" type="button" data-company-branches="${escapeHtmlAttr(c)}">فروع ${escapeHtml(c)}</button>`
+          `<button class="footer-link" type="button" data-company-branches="${escapeHtmlAttr(c)}">${escapeHtml(c)}</button>`
         )).join("");
         for (const btn of Array.from(box.querySelectorAll("[data-company-branches]"))) {
           btn.addEventListener("click", () => {
@@ -5728,7 +5778,6 @@ function debounce(fn, ms) {
               distantRural = document.getElementById("distantRuralInput")?.checked || false;
             }
           }
-          const payCurrency = "سوري";
           const notes = String(els.orderNotesInput.value ?? "").trim();
           const mapLink = buildMapLink({ gpsLocation, gov, shipType, shipCenter, locGeneral, locDetail });
           const invoiceDetails = {
@@ -5747,7 +5796,6 @@ function debounce(fn, ms) {
             locGeneral,
             locDetail,
             timeRange,
-            payCurrency,
             notes,
           };
           const invoice = buildInvoiceText(invoiceDetails);
@@ -5988,4 +6036,7 @@ function debounce(fn, ms) {
       loadQaIndex()
         .then(() => renderTopQaBarButtons())
         .catch(() => {});
-      loadFxRate().finally(() => loadProducts());
+      // The exchange-rate file is tiny, but it must not delay the CSV
+      // downloads. Start both at once and wait for the rate only before render.
+      const fxPromise = loadFxRate().catch(() => {});
+      loadProducts(fxPromise);

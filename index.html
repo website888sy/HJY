@@ -42,7 +42,7 @@
       gtag('js', new Date());
       gtag('config', 'G-R0TNDNSFXQ');
     </script>
-    <link rel="stylesheet" href="css/main.css?v=18">
+    <link rel="stylesheet" href="css/main.css?v=19">
   </head>
   <body>
     <div class="cats-sidebar-backdrop" id="catsSidebarBackdrop"></div>
@@ -98,6 +98,8 @@
                 <a class="btn btn-ghost" href="https://wa.me/963940471199" target="_blank" rel="noopener noreferrer" aria-label="واتساب" style="padding: 6px 12px; flex: 0 0 auto; font-weight: 900; color: #128c3e; border: 1px solid rgba(18,140,62,0.5); border-radius: 999px; height: 35px; text-decoration: none; display: inline-flex; align-items: center;">واتساب</a>
                 <button class="pill" type="button" id="catHomeBtn" style="background:var(--primary-2);color:#fff">قائمة رئيسية</button>
                 <button class="pill" type="button" id="catAllBtn" style="background:var(--primary-2);color:#fff">الكل</button>
+                <button class="pill pill-top-page" type="button" id="catNewsBtn">آخر الأخبار</button>
+                <button class="pill pill-top-page" type="button" id="catOfferBtn">عروض جديد</button>
               </div>
               <div class="pager" aria-label="التنقل بين الصفحات">
                 <button id="prevPage" type="button" aria-label="السابق">▶</button>
@@ -125,13 +127,13 @@
           <div class="grid" id="homeProductsGrid" data-view="compact" aria-live="polite"></div>
           <div id="newOfferSection" style="padding:0 14px 14px;display:none">
             <div style="border:1px solid var(--border);border-radius:16px;padding:12px;background:rgba(255,255,255,0.7)">
-              <div style="font-weight:900;margin-bottom:6px">عرض جديد</div>
+              <div style="font-weight:900;margin-bottom:6px">عروض جديد</div>
               <div class="panel-sub" id="newOfferText"></div>
             </div>
           </div>
           <div id="whatNewSection" style="padding:0 14px 14px;display:none">
             <div style="border:1px solid var(--border);border-radius:16px;padding:12px;background:rgba(255,255,255,0.7)">
-              <div style="font-weight:900;margin-bottom:6px">ما الجديد , أخر الأخبار !؟</div>
+              <div style="font-weight:900;margin-bottom:6px">آخر الأخبار</div>
               <div class="panel-sub" id="whatNewText"></div>
             </div>
           </div>
@@ -410,6 +412,22 @@
                   <div style="display:grid;gap:4px">
                     <button class="btn btn-ghost" type="button" id="sendLocationBtn" style="border:1px solid var(--primary-3);color:var(--primary-3)">ارسل موقعي على خريطة غوغل (اختياري)</button>
                     <div class="mini-note" id="locationStatusText"></div>
+                    <div id="gpsLinkWrap" style="display:none;gap:6px;margin-top:6px">
+                      <label for="gpsLinkInput" style="font-weight:800">رابط موقعك على الخريطة</label>
+                      <div class="field-row">
+                        <input
+                          id="gpsLinkInput"
+                          type="text"
+                          readonly
+                          dir="ltr"
+                          inputmode="url"
+                          placeholder="سيظهر الرابط هنا بعد إرسال الموقع"
+                          style="padding:11px 12px;border:1px solid var(--border);border-radius:12px;width:100%;direction:ltr;text-align:left;font-size:12px;background:#f8fafc"
+                        />
+                        <button class="btn btn-ghost" type="button" id="copyGpsLinkBtn" style="display:none;padding:10px 12px;flex:none">نسخ</button>
+                      </div>
+                      <div class="mini-note">يمكنك نسخ الرابط ومشاركته معنا، أو تركه وسيُرسل تلقائياً مع الطلب.</div>
+                    </div>
                   </div>
                   <label style="display:grid;gap:6px">
                     <span style="font-weight:800">نطاق الوقت المفضل</span>
@@ -560,8 +578,7 @@
             <button class="footer-link" type="button" data-info="توصيل مجاني">توصيل مجاني</button>
           </div>
           <div class="footer-col" id="footerBranchesCol">
-            <span style="font-size:16px;font-weight:900;color:var(--primary-3);margin-bottom:8px;">فروع الشحن</span>
-            <div id="footerCompanyLinks" style="display:flex;flex-direction:column;gap:6px"></div>
+            <button class="footer-link footer-branches-btn" type="button" id="footerBranchesBtn">فروع الشحن</button>
           </div>
           <div class="footer-col" id="footerExtrasCol">
             <span style="font-size:16px;font-weight:900;color:var(--primary-3);margin-bottom:8px;">خدمة العملاء</span>
@@ -605,6 +622,6 @@
         window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
       }
     </script>
-    <script src="js/main.js?v=25"></script>
+    <script src="js/main.js?v=26"></script>
   </body>
 </html>

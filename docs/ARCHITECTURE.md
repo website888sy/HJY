@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
 
 > اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
-> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=19`, `main.js?v=26`, `sw.js hjy-site-v27`.
+> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=20`, `main.js?v=27`, `sw.js hjy-site-v27`.
 
 ---
 
@@ -110,7 +110,8 @@ GitHub
 
 ### 2.6 تنسيقات الحالة (Design Tokens)
 في `:root` داخل `css/main.css`:
-- `--royal-gold: #d9a21b` / `--royal-gold-deep: #7a4d00` / `--royal-gold-soft: #fff9e6`: للعروض المغرية.
+- `--royal-gold: #c9a227` / `--royal-gold-bright: #d4af37` / `--royal-gold-deep: #6b4e00` / `--royal-gold-soft: #fffbeb`: للعروض المغرية (ذهب ملكي غير برتقالي).
+- `--fav-red: #c62828` / `--fav-red-deep: #9f1c1c` / `--fav-red-soft: #fdecec`: للمفضلة.
 - `--out-stock-gray: #9ca3af`: حدود المنتجات غير المتوفرة.
 - `--primary`, `--primary-2`, `--primary-3`, `--danger`, `--success`, `--border`, `--muted`, `--shadow`, `--ring`.
 
@@ -118,7 +119,9 @@ GitHub
 - `.card.is-hot` / `.card[data-hot="true"]`: حدود `2px solid var(--royal-gold)`، **بدون box-shadow** (لا توهج).
 - `.card.is-out`: حدود `1px solid var(--out-stock-gray)`، بدون توهج؛ تتغلب على `is-hot` عند اجتماعهما.
 - `.hot-badge`: شارة «مميز» بلون ذهبي ملكي.
-- `.pill.pill-hot` (عروض مغرية) و`.pill.pill-out` (منتهي كمية): تُطبَّق على أزرار الفئات في الشريط العلوي (إن وُجد) وقائمة الفئات الجانبية `#catsSidebarList`، بما في ذلك حالة `aria-pressed="true"`.
+- `.pill.pill-hot` (عروض مغرية)، `.pill.pill-out` (منتهي كمية)، و`.pill.pill-fav` (مفضلة): تُطبَّق على أزرار الفئات في الشريط العلوي (إن وُجد) وقائمة الفئات الجانبية `#catsSidebarList`، بما في ذلك حالة `aria-pressed="true"`.
+- `.fav-btn` (قلب المفضلة على البطاقات) و`.btn.btn-fav` (`#homeFavoritesBtn`): أحمر؛ حالة `aria-pressed="true"` للقلب خلفية حمراء وقلب أبيض.
+- **محاذاة البطاقات:** `.grid:not([data-view="list"]) .card { grid-template-rows: auto 1fr; }`، و`.card-body` يصبح flex عموديًا، و`.actions { margin-top: auto; }`، مع `min-height` لاسم المنتج (سطران في default). هذا يثبّت أزرار «تفاصيل / إضافة / منتهي الكمية» أسفل كل بطاقة في الصف بغض النظر عن شارة الخصم أو طول العنوان. وضع `list` يبقى بتخطيطه الأفقي.
 - زر واتساب في الشريط العلوي: النص الظاهر «واتساب» فقط.
 
 ### 2.7 الشحن والفروع

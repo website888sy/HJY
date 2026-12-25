@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'hjy-admin-cache-v50';
+﻿const CACHE_NAME = 'hjy-admin-cache-v51';
 const urlsToCache = [
   './',
   './index.html',
@@ -6,13 +6,14 @@ const urlsToCache = [
   './manifest.json',
   './css/admin.css',
   './css/admin-pro.css',
+  './js/admin-photo-utils.js',
   './js/admin.js',
   './js/admin-pro.js',
+  './js/vendor/tailwind-play.min.js',
+  './js/vendor/papaparse.min.js',
   './logo.png',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  'https://cdn.tailwindcss.com',
-  'https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js'
+  './icons/icon-512.png'
 ];
 
 self.addEventListener('install', event => {

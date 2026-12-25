@@ -2678,7 +2678,8 @@ function debounce(fn, ms) {
         
         const buildPill = (cat, label) => {
           const on = c === cat;
-          return `<button class="pill" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : "";
+          return `<button class="pill${tone}" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
         // 1. Build Top Pillbar (with truncation)
@@ -2714,7 +2715,8 @@ function debounce(fn, ms) {
         const buildSidebarPill = (cat, label) => {
           if (searchTerm && !label.toLowerCase().includes(searchTerm)) return '';
           const on = c === cat;
-          return `<button class="pill" style="width: 100%; text-align: right; border-radius: 8px; padding: 12px; margin-bottom: 5px;" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : "";
+          return `<button class="pill${tone}" style="width: 100%; text-align: right; border-radius: 8px; padding: 12px; margin-bottom: 5px;" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
         sidebarHtml += buildSidebarPill("HOT", "عروض مغرية");
@@ -2898,11 +2900,11 @@ function debounce(fn, ms) {
             ? `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`
             : `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">إضافة</button>`;
         return `
-          <article class="card${isHot ? " is-hot" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-hot="${isHot ? "true" : "false"}">
+          <article class="card${isHot ? " is-hot" : ""}${p.isOut ? " is-out" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-hot="${isHot ? "true" : "false"}" data-out="${p.isOut ? "true" : "false"}">
             <button class="fav-btn" type="button" data-fav="${escapeHtmlAttr(p.code)}" aria-pressed="${favOn ? "true" : "false"}" aria-label="المفضلة">${
           favOn ? "♥" : "♡"
         }</button>
-            ${isHot ? `<div style="position:absolute;inset-inline-end:10px;inset-block-start:10px;z-index:2;font-weight:900;font-size:12px;color:#d11;background:#fff;border:1px solid rgba(198,40,40,0.35);border-radius:999px;padding:6px 10px">مميز</div>` : ""}
+            ${isHot ? `<div class="hot-badge">مميز</div>` : ""}
             <div class="thumb">
               <img
                 src="${escapeHtmlAttr(src)}"
@@ -3651,7 +3653,7 @@ function debounce(fn, ms) {
         const src = cand[0] || PLACEHOLDER_IMG;
         const priceInfo = productPriceInfo(p);
         return `
-          <article class="card" data-code="${escapeHtmlAttr(p.code)}" style="min-height:200px">
+          <article class="card${p.isOut ? " is-out" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-out="${p.isOut ? "true" : "false"}" style="min-height:200px">
             <div class="thumb">
               <img
                 src="${escapeHtmlAttr(src)}"

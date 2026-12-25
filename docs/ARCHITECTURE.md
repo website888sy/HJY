@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
 
 > اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
-> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=18`, `main.js?v=25`, `sw.js hjy-site-v27`.
+> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=19`, `main.js?v=26`, `sw.js hjy-site-v27`.
 
 ---
 
@@ -47,7 +47,8 @@ GitHub
 - SPA يعتمد على الهاش (`location.hash`) و`applyHashRoute()`.
 - المسارات الأساسية: `home`, `shop`, `shop&cat=...`, `product=CODE`, `checkout`, `info=...`, `qa`, `orders`.
 - `setHash()` / `setShopHashWithCategory()` تغيّر الهاش، و`hashchange` يعيد الرسم.
-- بعض قيم `info` تُحوَّل إلى slug (مثل `فروع مسارات` → `masarat-branches`) وتُفك عبر خريطة `hjyHashValue("info", ...)`.
+- بعض قيم `info` تُحوَّل إلى slug (مثل `فروع مسارات` → `masarat-branches`، `فروع الشحن` → `shipping-branches`، `آخر الأخبار` → `latest-news`، `عروض جديد` → `new-offer`) وتُفك عبر خريطة `hjyHashValue("info", ...)`.
+- **الشريط العلوي:** بجانب `catHomeBtn` و`catAllBtn` يوجد `catNewsBtn` («آخر الأخبار») و`catOfferBtn` («عروض جديد») يفتحان `info=آخر الأخبار` / `info=عروض جديد` كصفحتين مستقلتين داخل `infoView`، بينما يبقى المحتوى ظاهرًا أسفل الرئيسية (`#newOfferSection` / `#whatNewSection`). زر الرجوع في هاتين الصفحتين يعود إلى الرئيسية عبر `state.infoReturnHash`.
 
 ### 2.2 الإقلاع (Boot) — `loadProducts(fxPromise)`
 1. `index.html` يحمّل `main.js` في نهاية الصفحة.
@@ -131,9 +132,12 @@ GitHub
     - `__ALL__` → كل المجموعات.
     - محافظة محددة → فروعها + محافظات أخرى (حسب البحث/الطي).
   - CSS الفروع في `css/main.css` (قسم COMPANY BRANCHES PAGE + BRANCH PAGE SEARCH).
+- `shippingCompaniesList()`: يبني قائمة موحّدة من `state.carriers` + الشركات الموجودة في `state.branches`.
 - `renderCompanyFooterLinks()`:
-  - يبني روابط قسم «فروع الشحن» في الفوتر من `state.carriers` + الشركات الموجودة في `state.branches`.
-  - يعرض اسم الشركة فقط، ويخفي العمود `#footerBranchesCol` إذا لا توجد شركات.
+  - الفوتر يحتوي زرًا واحدًا فقط `#footerBranchesBtn` نصه «فروع الشحن» داخل العمود `#footerBranchesCol`.
+  - الزر يفتح صفحة فهرس الشركات `info=فروع الشحن` (slug: `shipping-branches`).
+  - يُخفى العمود إذا لا توجد شركات، ويُربط الزر مرة واحدة (`dataset.wired`).
+- صفحة فهرس الشركات في `renderInfo(k === "فروع الشحن")`: تعرض بطاقات الشركات مع عدد الفروع والملاحظة، والضغط على شركة يفتح `info=فروع <الشركة>`.
 
 ### 2.8 الصور
 - `loadPhotoIndex()` (Promise مشترك) يحمّل `photo/files.txt` (أو GitHub API عند الفشل) ويبني `photoIndexMap` (مفتاح lowercase للاسم بدون امتداد → مسارات).
@@ -149,6 +153,8 @@ GitHub
 - `buildInvoiceText(details)` يبني نص الفاتورة/الطلب.
 - **لا يوجد سطر دفع** في الفاتورة، ولا `payCurrency` (أُزيل 2026-12-26).
 - رابط الخريطة يُضاف فقط إذا ضغط العميل «ارسل موقعي» (GPS) وبصيغة `https://www.google.com/maps?q=lat,lng`.
+  - بعد نجاح تحديد الموقع يظهر حقل `#gpsLinkInput` (readonly) داخل `#gpsLinkWrap` ويحتوي الرابط، مع زر `#copyGpsLinkBtn` للنسخ.
+  - `resetGpsLinkUi()` يخفي الحقل ويمسح الرابط عند حذف بيانات العميل أو نجاح الطلب.
 - إرسال الطلب يعتمد على واتساب/النسخ/التخزين المحلي حسب التدفق الحالي في `js/main.js`.
 
 ### 2.10 Service Worker (`sw.js`)

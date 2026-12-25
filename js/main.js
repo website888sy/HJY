@@ -218,6 +218,7 @@ function debounce(fn, ms) {
         lastMainRoute: "shop",
         lastProductCode: "",
         lastInvoiceText: "",
+        infoReturnHash: "",
         categories: [],
         mainCategories: [],   // [{ name, key, subs: [{ name, key, codes: Set }] }] from SubcategoriesA/B
         subCatLimits: {},     // subcategory key -> visible count (عرض المزيد)
@@ -1973,6 +1974,9 @@ function debounce(fn, ms) {
           "فرص عمل": "jobs",
           "فروع قدموس": "qadmous-branches",
           "فروع مسارات": "masarat-branches",
+          "فروع الشحن": "shipping-branches",
+          "آخر الأخبار": "latest-news",
+          "عروض جديد": "new-offer",
           "فيديوهات": "videos",
           "موقعنا": "our-location",
           "SHAM CASH": "sham-cash",
@@ -4514,6 +4518,58 @@ function debounce(fn, ms) {
         els.infoText.textContent = "";
         if (els.customerGalleryWrap instanceof HTMLElement) els.customerGalleryWrap.style.display = "none";
         if (els.customerGallery instanceof HTMLElement) els.customerGallery.innerHTML = "";
+        state.infoReturnHash = "";
+        if (k === "آخر الأخبار" || k === "عروض جديد") {
+          const isNews = k === "آخر الأخبار";
+          state.infoReturnHash = "home";
+          els.infoMeta.textContent = isNews ? "كل الأخبار والتحديثات" : "أحدث العروض";
+          setInfoStatus("جاري التحميل...", false);
+          if (isNews) await loadWhatNew();
+          else await loadNewOffer();
+          const text = String((isNews ? state.whatNewText : state.newOfferText) || "").trim();
+          setInfoStatus("", false);
+          els.infoText.innerHTML = text
+            ? `<div class="independent-page">${formatWhatNewText(text)}</div>`
+            : `<div class="branches-empty">لا يوجد محتوى حالياً.</div>`;
+          return;
+        }
+        if (k === "فروع الشحن") {
+          state.infoReturnHash = "home";
+          setInfoStatus("جاري التحميل...", false);
+          if (!(state.carriers || []).length && !(state.branches || []).length) {
+            try { await loadShippingData(); } catch {}
+          }
+          setInfoStatus("", false);
+          const companies = shippingCompaniesList();
+          els.infoMeta.textContent = companies.length ? `${companies.length} شركة شحن` : "لا توجد شركات مضافة";
+          if (!companies.length) {
+            els.infoText.innerHTML = `<div class="branches-empty">لا توجد شركات شحن مضافة حاليًا. يمكن إضافتها من لوحة الإدارة ← الشحن.</div>`;
+            return;
+          }
+          const cards = companies.map((company) => {
+            const count = (state.branches || []).filter((b) => String(b?.company ?? "").trim() === company).length;
+            const note = String(state.carrierNotes?.get(company) || "").trim();
+            return `<button class="shipping-company-card" type="button" data-shipping-company="${escapeHtmlAttr(company)}">
+              <span class="shipping-company-name">${escapeHtml(company)}</span>
+              <span class="shipping-company-meta">${count ? `${count} فرع` : "عرض الفروع"}</span>
+              ${note ? `<span class="shipping-company-note">${escapeHtml(note)}</span>` : ""}
+            </button>`;
+          }).join("");
+          els.infoText.innerHTML = `<div class="shipping-companies-page">
+            <div class="branches-pick-sub">اختر شركة الشحن لعرض فروعها ومحافظاتها.</div>
+            <div class="shipping-companies-grid">${cards}</div>
+            <div class="branches-actions">
+              <button class="btn btn-ghost" type="button" data-info-btn="تفاصيل الشحن">رجوع لتفاصيل الشحن</button>
+            </div>
+          </div>`;
+          for (const btn of Array.from(els.infoText.querySelectorAll("[data-shipping-company]"))) {
+            btn.addEventListener("click", () => {
+              const company = String(btn.getAttribute("data-shipping-company") || "").trim();
+              if (company) setHash(`info=${encodeURIComponent("فروع " + company)}`);
+            });
+          }
+          return;
+        }
         const companyName = companyFromInfoKey(k);
         if (companyName) {
           await renderCompanyBranchesPage(companyName);
@@ -4855,27 +4911,20 @@ function debounce(fn, ms) {
         if (els.shipCenterInput) els.shipCenterInput.value = "";
         updateBranchNote();
       }
-      function renderCompanyFooterLinks() {
-        const box = els.footerCompanyLinks;
-        if (!(box instanceof HTMLElement)) return;
-        const col = document.getElementById("footerBranchesCol");
+      function shippingCompaniesList() {
         const carriers = (state.carriers || []).map((c) => String(c ?? "").trim()).filter(Boolean);
         const branchCompanies = (state.branches || []).map((b) => String(b?.company ?? "").trim()).filter(Boolean);
-        const list = Array.from(new Set([...carriers, ...branchCompanies]));
-        if (!list.length) {
-          box.innerHTML = "";
-          if (col instanceof HTMLElement) col.style.display = "none";
-          return;
-        }
-        if (col instanceof HTMLElement) col.style.display = "";
-        box.innerHTML = list.map((c) => (
-          `<button class="footer-link" type="button" data-company-branches="${escapeHtmlAttr(c)}">${escapeHtml(c)}</button>`
-        )).join("");
-        for (const btn of Array.from(box.querySelectorAll("[data-company-branches]"))) {
-          btn.addEventListener("click", () => {
-            const company = String(btn.getAttribute("data-company-branches") || "").trim();
-            if (company) setHash(`info=${encodeURIComponent("فروع " + company)}`);
-          });
+        return Array.from(new Set([...carriers, ...branchCompanies]));
+      }
+      function renderCompanyFooterLinks() {
+        const col = document.getElementById("footerBranchesCol");
+        const list = shippingCompaniesList();
+        if (col instanceof HTMLElement) col.style.display = list.length ? "" : "none";
+        if (!list.length) return;
+        const btn = document.getElementById("footerBranchesBtn");
+        if (btn instanceof HTMLElement && btn.dataset.wired !== "1") {
+          btn.dataset.wired = "1";
+          btn.addEventListener("click", () => setHash(`info=${encodeURIComponent("فروع الشحن")}`));
         }
       }
       function wireEvents() {
@@ -5008,6 +5057,12 @@ function debounce(fn, ms) {
         
         document.getElementById("catAllBtn")?.addEventListener("click", () => {
           setShopHashWithCategory("ALL");
+        });
+        document.getElementById("catNewsBtn")?.addEventListener("click", () => {
+          setHash(`info=${encodeURIComponent("آخر الأخبار")}`);
+        });
+        document.getElementById("catOfferBtn")?.addEventListener("click", () => {
+          setHash(`info=${encodeURIComponent("عروض جديد")}`);
         });
         
         document.getElementById("catsPrev")?.addEventListener("click", () => {
@@ -5344,7 +5399,15 @@ function debounce(fn, ms) {
         els.backFromProductBtn.addEventListener("click", () => setShopHashWithCategory(state.category === "HOME" ? "ALL" : state.category));
         if (els.backFromProductBtnBottom instanceof HTMLElement) els.backFromProductBtnBottom.addEventListener("click", () => els.backFromProductBtn.click());
         els.backToShopBtn.addEventListener("click", () => setShopHashWithCategory(state.category === "HOME" ? "ALL" : state.category));
-        els.backFromInfoBtn.addEventListener("click", () => setShopHashWithCategory(state.category === "HOME" ? "ALL" : state.category));
+        els.backFromInfoBtn.addEventListener("click", () => {
+          if (state.infoReturnHash) {
+            const target = state.infoReturnHash;
+            state.infoReturnHash = "";
+            setHash(target);
+            return;
+          }
+          setShopHashWithCategory(state.category === "HOME" ? "ALL" : state.category);
+        });
         if (els.homeTopBtn instanceof HTMLElement) els.homeTopBtn.addEventListener("click", () => setHash("home"));
         if (els.productsQaTopBtn instanceof HTMLElement) els.productsQaTopBtn.addEventListener("click", () => setHash("qa"));
         if (els.topQaRail instanceof HTMLElement)
@@ -5667,6 +5730,27 @@ function debounce(fn, ms) {
 
         els.openShippingBtn.addEventListener("click", () => setHash(`info=${encodeURIComponent("تفاصيل الشحن")}`));
         if (els.openPolicyBtn instanceof HTMLElement) els.openPolicyBtn.addEventListener("click", () => setHash(`info=${encodeURIComponent("سياسية الاستخدام")}`));
+        const gpsLinkWrap = document.getElementById("gpsLinkWrap");
+        const gpsLinkInput = document.getElementById("gpsLinkInput");
+        const copyGpsLinkBtn = document.getElementById("copyGpsLinkBtn");
+        const resetGpsLinkUi = () => {
+          window.__hjyGpsLocation = "";
+          if (gpsLinkInput instanceof HTMLInputElement) gpsLinkInput.value = "";
+          if (gpsLinkWrap instanceof HTMLElement) gpsLinkWrap.style.display = "none";
+          if (copyGpsLinkBtn instanceof HTMLElement) copyGpsLinkBtn.style.display = "none";
+        };
+        if (gpsLinkInput instanceof HTMLInputElement) {
+          gpsLinkInput.addEventListener("focus", () => {
+            try { gpsLinkInput.select(); } catch {}
+          });
+        }
+        if (copyGpsLinkBtn instanceof HTMLElement) {
+          copyGpsLinkBtn.addEventListener("click", () => {
+            const link = String(gpsLinkInput?.value || "").trim();
+            if (!link) return;
+            copyText(link);
+          });
+        }
         if (els.clearCustomerBtn instanceof HTMLElement)
           els.clearCustomerBtn.addEventListener("click", () => {
             const ok = confirm("هل تريد حذف كامل بيانات العميل المحفوظة؟");
@@ -5682,7 +5766,7 @@ function debounce(fn, ms) {
             if (els.carrierSelect) els.carrierSelect.value = "";
             if (els.branchSelect) els.branchSelect.value = "";
             if (els.shipCenterInput) els.shipCenterInput.value = "";
-            window.__hjyGpsLocation = "";
+            resetGpsLinkUi();
             try { renderBranchOptions(); } catch {}
             syncGovOther();
             showToast("تم حذف كامل البيانات", 1800);
@@ -5692,7 +5776,7 @@ function debounce(fn, ms) {
         const locGeneralInput = document.getElementById("locGeneralInput");
         if (sendLocationBtn) {
           sendLocationBtn.addEventListener("click", () => {
-            window.__hjyGpsLocation = "";
+            resetGpsLinkUi();
             if (!navigator.geolocation) {
               locationStatusText.textContent = "المتصفح الخاص بك لا يدعم تحديد الموقع.";
               locationStatusText.style.color = "red";
@@ -5706,7 +5790,10 @@ function debounce(fn, ms) {
                 const lng = position.coords.longitude;
                 const link = `https://www.google.com/maps?q=${lat},${lng}`;
                 window.__hjyGpsLocation = link;
-                locationStatusText.textContent = "تم إرفاق الموقع بنجاح — سيُضاف كسطر مستقل في الطلب.";
+                if (gpsLinkInput instanceof HTMLInputElement) gpsLinkInput.value = link;
+                if (gpsLinkWrap instanceof HTMLElement) gpsLinkWrap.style.display = "grid";
+                if (copyGpsLinkBtn instanceof HTMLElement) copyGpsLinkBtn.style.display = "";
+                locationStatusText.textContent = "تم إرفاق الموقع بنجاح — الرابط ظاهر في الحقل أدناه، وسيُضاف تلقائياً إلى الطلب.";
                 locationStatusText.style.color = "green";
               },
               (error) => {
@@ -5832,7 +5919,7 @@ function debounce(fn, ms) {
             state.cart.clear();
             saveCart();
             renderCart();
-            window.__hjyGpsLocation = "";
+            resetGpsLinkUi();
             if (locationStatusText) {
               locationStatusText.textContent = "";
               locationStatusText.style.color = "";

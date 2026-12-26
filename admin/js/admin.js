@@ -519,6 +519,8 @@ const App = {
   currentCsvDirty: false, // true when the currently-open CSV's products were edited
   categoriesDirty: false, // true only when categories.csv was actually changed
   subcatsDirty: false,    // true only when SubcategoriesA/B.csv were actually changed
+  soonDates: {},          // lower(code) -> arrival date (YYYY-MM-DD) for "قريباً"
+  soonDatesDirty: false,  // true when data/soon_dates.csv was actually changed
 
   /* ---- durable local drafts (all unpublished edits survive reload / app restart) ---- */
   _pendingPersistKey: 'hjy_pending_v2',
@@ -527,8 +529,10 @@ const App = {
   _restoredPending: false, // a previous session's drafts were loaded on boot
   _catsLoaded: false,      // categories.csv parsed into this.categories at least once
   _subcatsLoaded: false,   // SubcategoriesA/B parsed into this.mainCats at least once
+  _soonLoaded: false,      // data/soon_dates.csv loaded at least once
   _catsPromise: null,
   _subcatsPromise: null,
+  _soonPromise: null,
 
   collectPhotosForCode(code, photoField) {
     const paths = [];
@@ -787,6 +791,7 @@ const App = {
       this.refreshCsvList().then(async () => {
         try {
           await this.ensureCategories();
+          await this.ensureSoonDates();
           await this.ensureSubcategories();
           // re-open the file that had staged edits so the user sees them immediately
           if (this.currentCsv && this.otherCsvDrafts[this.currentCsv]) {
@@ -862,6 +867,10 @@ const App = {
       const subFiles = this.buildSubcategoryFiles();
       this.otherCsvDrafts['data/SubcategoriesA.csv'] = subFiles.A;
       this.otherCsvDrafts['data/SubcategoriesB.csv'] = subFiles.B;
+    }
+    // keep soon-product arrival dates as a staged draft ONLY when they changed
+    if (this.soonDatesDirty) {
+      this.otherCsvDrafts['data/soon_dates.csv'] = this.buildSoonDatesCsv();
     }
   },
   pendingCount() {
@@ -1001,6 +1010,58 @@ const App = {
         .catch(() => { this._subcatsPromise = null; });
     }
     return this._subcatsPromise;
+  },
+  ensureSoonDates() {
+    if (this._soonLoaded) return Promise.resolve(this.soonDates);
+    if (!this._soonPromise) {
+      this._soonPromise = this.loadSoonDates()
+        .then(() => { this._soonLoaded = true; this._soonPromise = null; })
+        .catch(() => { this._soonPromise = null; });
+    }
+    return this._soonPromise;
+  },
+  async loadSoonDates(preferRemote = false) {
+    let raw = null;
+    if (preferRemote) raw = await GH.getFile('data/soon_dates.csv');
+    else if (this.otherCsvDrafts && this.otherCsvDrafts['data/soon_dates.csv']) raw = this.otherCsvDrafts['data/soon_dates.csv'];
+    if (!raw) raw = await fetchTextRelatively('data/soon_dates.csv');
+    if (!raw) raw = await GH.getFile('data/soon_dates.csv');
+    const map = {};
+    if (raw) {
+      for (const rawLine of String(raw).split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#') || /^code\s*[;,]/i.test(line)) continue;
+        const sep = line.includes(';') ? ';' : ',';
+        const idx = line.indexOf(sep);
+        if (idx <= 0) continue;
+        const code = line.slice(0, idx).trim().toLowerCase();
+        const date = line.slice(idx + 1).trim();
+        if (code && date) map[code] = date;
+      }
+    }
+    this.soonDates = map;
+  },
+  buildSoonDatesCsv() {
+    const soonCol = (this.categories || []).find(c => c.name === 'قريباً');
+    const codes = Array.isArray(soonCol?.codes) ? soonCol.codes : [];
+    const rows = ['CODE;DATE'];
+    const seen = new Set();
+    for (const rawCode of codes) {
+      const code = String(rawCode || '').trim();
+      const key = code.toLowerCase();
+      if (!code || !key || seen.has(key)) continue;
+      const date = String(this.soonDates?.[key] || '').trim();
+      if (date) {
+        rows.push(`${code};${date}`);
+        seen.add(key);
+      }
+    }
+    return rows.join('\n') + '\n';
+  },
+  stageSoonDatesDraft() {
+    if (this.soonDatesDirty) {
+      this.otherCsvDrafts['data/soon_dates.csv'] = this.buildSoonDatesCsv();
+    }
   },
 
   async loadPhotoIndex() {
@@ -1477,7 +1538,7 @@ const App = {
     else if (this.otherCsvDrafts && this.otherCsvDrafts['data/categories.csv']) raw = this.otherCsvDrafts['data/categories.csv'];
     if (!raw) raw = await fetchTextRelatively('data/categories.csv');
     if (!raw) raw = await GH.getFile('data/categories.csv');
-    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية'];
+    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً'];
     const cleanHeader = (s) => String(s ?? '').replace(/^\uFEFF/, '').trim();
     if (raw) {
       const cleanRaw = stripBom(raw);
@@ -1867,11 +1928,16 @@ const App = {
       this._subcatsLoaded = false;
       await this.loadSubcategories();
       this._subcatsLoaded = true;
+      this._soonLoaded = false;
+      const soonStillPending = !!(this.otherCsvDrafts && this.otherCsvDrafts['data/soon_dates.csv']);
+      await this.loadSoonDates(!soonStillPending);
+      this._soonLoaded = true;
     } catch {}
     this.resetDirty();
     this.currentCsvDirty = false;
     this.categoriesDirty = false;
     this.subcatsDirty = false;
+    this.soonDatesDirty = false;
     this._restoredPending = false;
     // refresh counts / sidebar after publish
     if (photosChanged) {
@@ -2740,6 +2806,7 @@ const LocalSync = {
       files.push({ path: 'data/out_products.csv', content: col('منتهي كمية').join('\n') + '\n' });
       files.push({ path: 'data/hot-price.csv', content: col('رائج').join('\n') + '\n' });
       files.push({ path: 'data/home.txt', content: col('صفحة رئيسية').join('\n') + '\n' });
+      files.push({ path: 'data/soon_dates.csv', content: App.buildSoonDatesCsv() });
     }
     for (const ph of (pendingPhotos || [])) files.push({ path: ph.path, base64: ph.base64 });
     let n = 0, fail = 0;
@@ -2755,13 +2822,14 @@ const LocalSync = {
 /* ======================= CATEGORIES MANAGER ======================= */
 const Categories = {
   render() {
-    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية'];
-    // Ensure first 3 fixed exist (by name) without overwriting custom names
-    for (let i = 0; i < 3; i++) {
-      const fi = App.categories.findIndex(c => c.name === fixedNames[i]);
-      if (fi >= 0) { App.categories[fi].fixed = true; continue; }
-      if (!App.categories[i]) App.categories[i] = { name: fixedNames[i], codes: [], fixed: true };
-    }
+    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً'];
+    // Ensure the fixed category columns exist (by name) without overwriting custom names
+    fixedNames.forEach((name, i) => {
+      const fi = App.categories.findIndex(c => c.name === name);
+      if (fi >= 0) { App.categories[fi].fixed = true; return; }
+      if (!App.categories[i]) App.categories[i] = { name, codes: [], fixed: true };
+      else App.categories.splice(i, 0, { name, codes: [], fixed: true });
+    });
     const cols = App.categories;
     const maxR = Math.max(...cols.map(c => c.codes.length), 3) + 3;
     const th = $('catsHeader');
@@ -2769,7 +2837,7 @@ const Categories = {
     let thHtml = '<tr>';
     cols.forEach((c, i) => {
       const isFixed = c.fixed;
-      const colTone = isFixed ? (i === 0 ? 'color:#e11d48' : i === 1 ? 'color:#c2410c' : i === 2 ? 'color:#0369a1' : 'color:#4338ca') : 'color:#374151';
+      const colTone = isFixed ? (i === 0 ? 'color:#e11d48' : i === 1 ? 'color:#c2410c' : i === 2 ? 'color:#0369a1' : i === 3 ? 'color:#374151' : i === 4 ? 'color:#047857' : 'color:#4338ca') : 'color:#374151';
       thHtml += `<th style="min-width:150px;padding:12px">
         <div style="display:flex;flex-direction:column;align-items:center;gap:7px">
           ${isFixed ? `<span class="chip chip-solid">ثابت</span>` : `<div style="display:flex;gap:5px"><button onclick="Categories.renameCol(${i})" class="btn btn-sm btn-ghost">تعديل</button><button onclick="Categories.deleteCol(${i})" class="btn btn-sm btn-ghost" style="color:#e11d48">حذف</button></div>`}
@@ -2784,7 +2852,7 @@ const Categories = {
       tbHtml += `<tr>`;
       cols.forEach((c, ci) => {
         const val = c.codes[r] || '';
-        const tone = c.fixed && ci===0 ? '#be123c' : c.fixed && ci===1 ? '#c2410c' : c.fixed && ci===2 ? '#0369a1' : '#374151';
+        const tone = c.fixed && ci===0 ? '#be123c' : c.fixed && ci===1 ? '#c2410c' : c.fixed && ci===2 ? '#0369a1' : c.fixed && ci===3 ? '#374151' : c.fixed && ci===4 ? '#047857' : '#374151';
         tbHtml += `<td><input data-col="${ci}" data-row="${r}" value="${esc(val)}" oninput="Categories.onCellInput(event)" dir="ltr" style="color:${tone}"></td>`;
       });
       tbHtml += `<td></td></tr>`;
@@ -3012,7 +3080,7 @@ const Products = {
     if (!box) return;
     await App.ensureSubcategories();
     let html = '';
-    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية'];
+    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً'];
     html += `<div class="flex flex-wrap gap-2" style="width:100%">`;
     fixedNames.forEach(n => {
       const c = App.categories.find(x => x.name === n);
@@ -3049,6 +3117,14 @@ const Products = {
       const target = App.categories.find(c => c.name === fixedName);
       if (!target) return;
       if (replace) App.categories.forEach(col => { if (col.fixed) col.codes = col.codes.filter(c => !codes.includes(c)); });
+      const stockStatuses = ['منتهي كمية', 'غير متوفر', 'قريباً'];
+      if (stockStatuses.includes(fixedName)) {
+        App.categories.forEach(col => {
+          if (col.fixed && stockStatuses.includes(col.name) && col.name !== fixedName) {
+            col.codes = col.codes.filter(c => !codes.includes(c));
+          }
+        });
+      }
       for (const code of codes) { if (!target.codes.includes(code)) target.codes.push(code); }
       label = fixedName;
     } else return;
@@ -3160,8 +3236,21 @@ const Products = {
     let col = App.categories.find(c => c.name === 'منتهي كمية');
     if (!col) { col = { name: 'منتهي كمية', codes: [], fixed: true }; App.categories.push(col); }
     const idx = col.codes.indexOf(code);
-    if (idx >= 0) col.codes.splice(idx, 1);
-    else col.codes.push(code);
+    if (idx >= 0) {
+      col.codes.splice(idx, 1);
+    } else {
+      col.codes.push(code);
+      // Stock statuses are mutually exclusive: منتهي كمية / غير متوفر / قريباً
+      ['غير متوفر', 'قريباً'].forEach(name => {
+        const c = App.categories.find(x => x.name === name);
+        if (c) c.codes = c.codes.filter(x => String(x).trim() !== code);
+      });
+      if (App.soonDates && Object.prototype.hasOwnProperty.call(App.soonDates, code.toLowerCase())) {
+        delete App.soonDates[code.toLowerCase()];
+        App.soonDatesDirty = true;
+        App.otherCsvDrafts['data/soon_dates.csv'] = App.buildSoonDatesCsv();
+      }
+    }
     App.categoriesDirty = true;
     this.renderTable();
     App.markDirty();
@@ -3314,12 +3403,21 @@ const Products = {
   /* ---------- RENDER TABLE ---------- */
   renderTable() {
     const q = String($('searchInput')?.value || '').trim().toLowerCase();
-    let list = App.products || [];
-    if (q) list = list.filter(p => String(p.code||'').toLowerCase().includes(q) || String(p.name||'').toLowerCase().includes(q));
     const tbody = $('productsTableBody');
     const colOut = (App.categories.find(c => c.name === 'منتهي كمية')?.codes || []);
     const colHot = (App.categories.find(c => c.name === 'رائج')?.codes || []);
     const colHome = (App.categories.find(c => c.name === 'صفحة رئيسية')?.codes || []);
+    const colUnavailable = (App.categories.find(c => c.name === 'غير متوفر')?.codes || []);
+    const colSoon = (App.categories.find(c => c.name === 'قريباً')?.codes || []);
+    let list = Array.isArray(App.products) ? App.products.slice() : [];
+    if (q) list = list.filter(p => String(p.code||'').toLowerCase().includes(q) || String(p.name||'').toLowerCase().includes(q));
+    // "غير متوفر" products are always shown at the very bottom of the admin list (display only; CSV order unchanged)
+    const unavailableSet = new Set(colUnavailable.map(c => String(c || '').trim().toLowerCase()).filter(Boolean));
+    list = list.map((p, idx) => ({ p, idx })).sort((a, b) => {
+      const au = unavailableSet.has(String(a.p.code || '').trim().toLowerCase()) ? 1 : 0;
+      const bu = unavailableSet.has(String(b.p.code || '').trim().toLowerCase()) ? 1 : 0;
+      return au - bu || a.idx - b.idx;
+    }).map(x => x.p);
 
     let html = '';
     let outCount = 0, hotCount = 0, homeCount = 0;
@@ -3343,7 +3441,9 @@ const Products = {
       const firstSrc = pending || candList[0] || '';
       const candJson = esc(JSON.stringify(candList));
       const cats = [];
-      if (colOut.includes(code)) cats.push('<span class="chip chip-rose">منتهي</span>');
+      if (colOut.includes(code)) cats.push('<span class="chip chip-rose">منتهي كمية</span>');
+      if (colUnavailable.includes(code)) cats.push('<span class="chip" style="background:#374151;color:#fff">غير متوفر</span>');
+      if (colSoon.includes(code)) cats.push('<span class="chip" style="background:#ecfdf5;color:#065f46;border:1px solid rgba(15,157,118,.35)">قريباً</span>');
       if (colHot.includes(code)) cats.push('<span class="chip chip-amber">HOT</span>');
       if (colHome.includes(code)) cats.push('<span class="chip chip-sky">رئيسية</span>');
       // Subcategories (main -> sub)
@@ -3369,9 +3469,9 @@ const Products = {
           <button onclick="Products.moveProduct(${realIndex}, -1)" class="btn btn-sm btn-ghost" title="رفع المنتج للأعلى">↑</button>
           <button onclick="Products.moveProduct(${realIndex}, 1)" class="btn btn-sm btn-ghost" title="إنزال المنتج للأسفل">↓</button>
           <button onclick="Products.openEditor(${realIndex})" class="btn btn-sm btn-ghost" title="تعديل">${ico('edit')} تعديل</button>
-          <button class="stock-toggle${isOut ? ' out' : ''}" onclick="Products.toggleStock(${realIndex})" role="switch" aria-checked="${isOut}" title="${isOut ? 'غير متوفر — اضغط لإعادته متوفراً' : 'اضغط لوضعه ضمن منتهي الكمية (غير متوفر)'}">
+          <button class="stock-toggle${isOut ? ' out' : ''}" onclick="Products.toggleStock(${realIndex})" role="switch" aria-checked="${isOut}" title="${isOut ? 'منتهي الكمية — اضغط لإعادته متوفراً' : 'اضغط لوضعه ضمن منتهي الكمية'}">
             <span class="stock-knob"></span>
-            <span class="stock-txt">${isOut ? 'غير متوفر' : 'متوفر'}</span>
+            <span class="stock-txt">${isOut ? 'منتهي كمية' : 'متوفر'}</span>
           </button>
           <button class="btn btn-sm btn-ghost" onclick="Products.openActionMenu(this, ${realIndex})" title="المزيد: حذف / نقل">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
@@ -3394,6 +3494,7 @@ const Products = {
     $('productModalTitle').textContent = index < 0 ? 'إضافة منتج جديد' : 'تعديل المنتج';
     if (App.photoIndexMap == null) await App.loadPhotoIndex();
     await App.ensureSubcategories();
+    await App.ensureSoonDates();
     if (!App.globalIndex) { try { await App.buildGlobalIndex(); } catch {} }
     const p = index >= 0 ? App.products[index] : { code:'', name:'', about1:'', about2:'', price:'', h:'', p:'', photo:'', dis:'' };
     $('f_code').value = p.code || '';
@@ -3422,9 +3523,15 @@ const Products = {
     const colOut = catCodes('منتهي كمية');
     const colHot = catCodes('رائج');
     const colHome = catCodes('صفحة رئيسية');
+    const colUnavailable = catCodes('غير متوفر');
+    const colSoon = catCodes('قريباً');
     $('cat_out').checked = colOut.includes(String(p.code||''));
     $('cat_hot').checked = colHot.includes(String(p.code||''));
     $('cat_home').checked = colHome.includes(String(p.code||''));
+    $('cat_unavailable').checked = colUnavailable.includes(String(p.code||''));
+    $('cat_soon').checked = colSoon.includes(String(p.code||''));
+    if ($('f_arrival')) $('f_arrival').value = String(App.soonDates?.[String(p.code||'').toLowerCase()] || '');
+    this.syncSoonDateVisibility();
     // Parse dis
     this.parseDisToRules(p.dis || '');
     if ($('f_dis_note')) $('f_dis_note').value = this.disNote || '';
@@ -3441,6 +3548,21 @@ const Products = {
     $('productModal').classList.add('open');
   },
   closeEditor() { $('productModal').classList.remove('open'); this.tempPhotos = []; },
+  syncSoonDateVisibility() {
+    const wrap = $('soonDateWrap');
+    const cb = $('cat_soon');
+    if (wrap) wrap.style.display = cb && cb.checked ? '' : 'none';
+  },
+  onStatusCheckboxChange(el) {
+    if (!el || !el.checked) { this.syncSoonDateVisibility(); return; }
+    const stockIds = ['cat_out', 'cat_unavailable', 'cat_soon'];
+    stockIds.forEach(id => {
+      if (id === el.id) return;
+      const c = $(id);
+      if (c) c.checked = false;
+    });
+    this.syncSoonDateVisibility();
+  },
 
   renderCustomCatsCheckboxes(currentCode) {
     const box = $('customCatsBox');
@@ -3785,17 +3907,22 @@ const Products = {
     else App.products[this.editingIndex] = obj;
     App.currentCsvDirty = true;
 
-    // Checkboxes -> categories (only touch them when the classification really changed)
-    const desiredOut = $('cat_out').checked;
+    // Checkboxes -> categories (stock statuses are mutually exclusive: منتهي كمية / غير متوفر / قريباً)
     const desiredHot = $('cat_hot').checked;
     const desiredHome = $('cat_home').checked;
+    const checkedUnavailable = $('cat_unavailable').checked;
+    const checkedOut = $('cat_out').checked;
+    const checkedSoon = $('cat_soon').checked;
+    const desiredUnavailable = checkedUnavailable;
+    const desiredOut = !desiredUnavailable && checkedOut;
+    const desiredSoon = !desiredUnavailable && !desiredOut && checkedSoon;
     const checkedSubs = new Set();
     document.querySelectorAll('input[data-subcat]').forEach(chk => {
       if (chk.checked) checkedSubs.add(chk.dataset.subcat);
     });
     const codeChanged = prevCode !== code;
     const hasCode = (name) => !!App.categories.find(c => c.name === name)?.codes.includes(prevCode);
-    const catsNeed = codeChanged || desiredOut !== hasCode('منتهي كمية') || desiredHot !== hasCode('رائج') || desiredHome !== hasCode('صفحة رئيسية');
+    const catsNeed = codeChanged || desiredOut !== hasCode('منتهي كمية') || desiredHot !== hasCode('رائج') || desiredHome !== hasCode('صفحة رئيسية') || desiredUnavailable !== hasCode('غير متوفر') || desiredSoon !== hasCode('قريباً');
     const curSubs = new Set();
     (App.mainCats || []).forEach((m, mi) => (m.subs || []).forEach((s, si) => { if ((s.codes || []).includes(prevCode)) curSubs.add(`${mi}:${si}`); }));
     const sameSet = (a, b) => a.size === b.size && Array.from(a).every(x => b.has(x));
@@ -3811,7 +3938,35 @@ const Products = {
       if (desiredOut) ensureCat('منتهي كمية').codes.push(code);
       if (desiredHot) ensureCat('رائج').codes.push(code);
       if (desiredHome) ensureCat('صفحة رئيسية').codes.push(code);
+      if (desiredUnavailable) ensureCat('غير متوفر').codes.push(code);
+      if (desiredSoon) ensureCat('قريباً').codes.push(code);
       App.categoriesDirty = true;
+    }
+
+    // Soon arrival dates -> data/soon_dates.csv (only stored for "قريباً" products)
+    const oldKey = prevCode.toLowerCase();
+    const newKey = code.toLowerCase();
+    const dateVal = $('f_arrival') ? String($('f_arrival').value || '').trim() : '';
+    let datesChanged = false;
+    if (oldKey && newKey && oldKey !== newKey && App.soonDates && Object.prototype.hasOwnProperty.call(App.soonDates, oldKey)) {
+      App.soonDates[newKey] = App.soonDates[oldKey];
+      delete App.soonDates[oldKey];
+      datesChanged = true;
+    }
+    if (desiredSoon) {
+      const cur = String(App.soonDates?.[newKey] || '').trim();
+      if (dateVal !== cur) {
+        if (dateVal) App.soonDates[newKey] = dateVal;
+        else delete App.soonDates[newKey];
+        datesChanged = true;
+      }
+    } else if (App.soonDates && Object.prototype.hasOwnProperty.call(App.soonDates, newKey)) {
+      delete App.soonDates[newKey];
+      datesChanged = true;
+    }
+    if (datesChanged) {
+      App.soonDatesDirty = true;
+      App.otherCsvDrafts['data/soon_dates.csv'] = App.buildSoonDatesCsv();
     }
     if (subsNeed) {
       App.removeCodeFromAllSubcats(prevCode);

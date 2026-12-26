@@ -34,8 +34,9 @@
     }
   }
 </script>
+<link rel="preload" href="../ios-15-heavy.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="css/admin.css?v=48">
-<link rel="stylesheet" href="css/admin-pro.css?v=3">
+<link rel="stylesheet" href="css/admin-pro.css?v=4">
 </head>
 <body>
 
@@ -431,8 +432,23 @@
           <label class="cat-option">
             <span class="dot" style="background:#e11d48"></span>
             <span class="lbl" style="color:#be123c">منتهي الكمية OUT</span>
-            <input id="cat_out" type="checkbox">
+            <input id="cat_out" type="checkbox" onchange="Products.onStatusCheckboxChange(this)">
           </label>
+          <label class="cat-option">
+            <span class="dot" style="background:#374151"></span>
+            <span class="lbl" style="color:#374151">غير متوفر</span>
+            <input id="cat_unavailable" type="checkbox" onchange="Products.onStatusCheckboxChange(this)">
+          </label>
+          <label class="cat-option">
+            <span class="dot" style="background:#0f9d76"></span>
+            <span class="lbl" style="color:#065f46">قريباً SOON</span>
+            <input id="cat_soon" type="checkbox" onchange="Products.onStatusCheckboxChange(this)">
+          </label>
+        </div>
+        <div id="soonDateWrap" style="display:none;margin-bottom:12px">
+          <label class="field-label" for="f_arrival">تاريخ وصول المنتج <span class="sub">(يظهر على بطاقة «قريباً»)</span></label>
+          <input id="f_arrival" type="date" class="input" dir="ltr">
+          <div class="hint">اختياري — يُحفظ في data/soon_dates.csv ويُعرض على البطاقة بصيغة «يتوفر بتاريخ YYYY-MM-DD».</div>
         </div>
         <div class="field-label">الفئات <span class="sub">(فئة أساسية ← فئة فرعية — علّم الفئات الفرعية التي ينتمي لها المنتج)</span></div>
         <div id="customCatsBox" class="flex flex-wrap gap-2 p-3 bg-white rounded-lg border border-slate-200 min-h-[52px]" style="flex-direction:column"></div>
@@ -1201,7 +1217,7 @@
   }
 </script>
 <script src="js/admin-photo-utils.js?v=1"></script>
-<script src="js/admin.js?v=49"></script>
+<script src="js/admin.js?v=50"></script>
 <script src="js/admin-pro.js?v=3"></script>
 </body>
 </html>

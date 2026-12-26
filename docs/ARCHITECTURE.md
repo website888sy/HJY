@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
 
 > اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
-> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=20`, `main.js?v=28`, `sw.js hjy-site-v27`.
+> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=21`, `main.js?v=30`, `sw.js hjy-site-v27` — ADMIN: `admin.js?v=50`, `admin-pro.css?v=4`, `admin/sw v52`.
 
 ---
 
@@ -72,7 +72,8 @@ GitHub
 | `data-csv/files.txt` | فهرس ملفات المنتجات (سطر لكل ملف) |
 | `photo/thumbs.txt` | فهرس الصور المصغرة للبطاقات (`photo/thumbs/thumb_<CODE>.webp`)، يُنتج عبر `tools/generate_photo_thumbs.py` |
 | `data-csv/*.csv` | منتجات: أعمدة متوقعة `code;name;about1;about2;price;photo;dis` (الفاصل يحدده `parseCsvText`) |
-| `data/categories.csv` | أعمدة خاصة: `منتهي كمية`, `رائج`, `صفحة رئيسية` + أعمدة فئات |
+| `data/categories.csv` | أعمدة ثابتة: `منتهي كمية`, `رائج`, `صفحة رئيسية`, `غير متوفر`, `قريباً` + أعمدة فئات مخصصة |
+| `data/soon_dates.csv` | تواريخ وصول المنتجات «قريباً» (`CODE;DATE`) — يُدار من محرر المنتج في ADMIN |
 | `data/SubcategoriesA.csv` | الفئات الرئيسية → الفئات الفرعية |
 | `data/SubcategoriesB.csv` | الفئات الفرعية → أكواد المنتجات |
 | `data/home.txt` | أكواد المنتجات الرئيسية (بالترتيب) |
@@ -92,6 +93,14 @@ GitHub
   - `high` = سعر qty=1 (بعد قواعد `dis` إن وجدت).
   - `low` = أقل سعر بعد تطبيق أفضل قاعدة كمية.
   - إن وُجد نطاق حقيقي → `sypRangeText(low, high)`، وإلا `sypText(high)`.
+- **حالات المنتج:** `loadCategorization` يقرأ أعمدة `منتهي كمية`/`غير متوفر`/`قريباً` إلى مجموعات (`outSet`, `unavailableSet`, `soonSet`) ويقرأ `soon_dates.csv` إلى `soonDates` (مفتاح lowercase). `loadProducts` يضبط `isUnavailable`, `isSoon`, `isOut`, `arrivalDate` مع أولوية: غير متوفر > قريباً > منتهي كمية.
+- **الترتيب:** `productStatusRank` / `sortProductsByStatus`: قريباً (0) ← متوفر (1) ← منتهي كمية (2) ← غير متوفر (3).
+  - نتائج البحث والمتجر (ALL): تُظهر الكل مع الترتيب أعلاه (غير متوفر في الآخر).
+  - صفحات الفئات (CAT/SUB/HOT/FAVORITES): تستبعد «غير متوفر»؛ صفحة CAT تستبعده أيضًا في `renderCategoryPage`.
+  - «قريباً» له زر فئة جانبي `SOON` (`.pill-soon`) وصفحة `#shop&cat=SOON` مرتبة بالتاريخ.
+  - الرئيسية تستبعد «غير متوفر».
+  - `computeSuggestedProducts` يستبعد `isOut` و`isUnavailable`، و`addToCart`/`loadCart` يمنعان out/unavailable/soon.
+- **الوصف التلقائي لغير متوفر:** `UNAVAILABLE_ABOUT_TEXT` يظهر كأول فقرة داخل تفاصيل المنتج (`.unavailable-notice`) قبل about1/about2 الأصليين.
 - قواعد `dis`: صيغة النسبة `qty P = percent%` وصيغة السعر `qty +p = price` مع ملاحظات بين علامات تنصيص أو `--...--`.
 - الأسعار في الموقع بالليرة السورية فقط؛ لا تُعرض USD في البطاقات.
 
@@ -183,6 +192,13 @@ GitHub
 
 - **الخادم:** `admin/server.py` على `127.0.0.1:8333`؛ يخدم الملفات المحلية ونقاط النهاية المحلية (منها إعدادات GitHub وسعر الصرف).
 - **الصفحات:** `admin/index.html` (المنتجات/الأقسام/الشحن/الصور/الإعدادات)، `admin/site.html` (صفحات الموقع).
+- **الخط:** `admin/css/admin-pro.css` يعرّف `@font-face` لـ `IOS 15 Heavy` من `../../ios-15-heavy.ttf` ويطبقه على `body` والأزرار والحقول؛ الصفحتان تعملان preload للملف.
+- **حالات المنتج في ADMIN:**
+  - أعمدة الفئات الثابتة: `منتهي كمية`, `رائج`, `صفحة رئيسية`, `غير متوفر`, `قريباً`.
+  - محرر المنتج: `cat_out`, `cat_unavailable`, `cat_soon` (حصرية عبر `Products.onStatusCheckboxChange`)، و`f_arrival` (تاريخ الوصول) يظهر فقط عند تفعيل «قريباً».
+  - جدول المنتجات: `renderTable` يرتب صفوف «غير متوفر» في آخر الجدول تلقائيًا (عرض فقط، ترتيب CSV لا يتغير)، ويعرض شارات للحالات.
+  - تواريخ الوصول: `App.soonDates` + `App.soonDatesDirty` + `buildSoonDatesCsv()`؛ تُحفظ كمسودة `data/soon_dates.csv` وتُنشر مع بقية المسودات.
+  - زر التوفير السريع `toggleStock` يخص «منتهي كمية» فقط، وعند تفعيله يزيل المنتج من «غير متوفر» و«قريباً» ويحذف تاريخ وصوله.
 - **الوحدات:**
   - `admin/js/admin.js` — المنطق الرئيسي (كبير؛ قيد التقسيم التدريجي).
   - `admin/js/admin-photo-utils.js` — `genPhotoCandidates`، معاينة الصور المعلّقة، fallback.
@@ -194,7 +210,7 @@ GitHub
   - لا يُرفع لـ GitHub إلا بزر «نشر التعديلات».
   - تعدد النوافذ محمي عبر `BroadcastChannel('hjy_admin_publish')`.
 - **الصور:** `genPhotoCandidates` في `admin-photo-utils.js` محدود بـ 24 رابطًا ويعتمد على `App.photoIndexMap`.
-- **الكاش:** `admin/sw.js` يحمل `CACHE_NAME = 'hjy-admin-cache-v51'`؛ يجب رفعه عند تغيير أصول ADMIN.
+- **الكاش:** `admin/sw.js` يحمل `CACHE_NAME = 'hjy-admin-cache-v52'`؛ يجب رفعه عند تغيير أصول ADMIN.
 - **الفحص:** `admin/check_data.py` يتحقق من فهارس المنتجات/الصور/about/QA/الأيقونات.
 
 ---

@@ -55,6 +55,7 @@ function debounce(fn, ms) {
           "photo/wifi-smart-home",
         ],
       };
+      const UNAVAILABLE_ABOUT_TEXT = "منتج غير متوفر : يعني أنه لن يتوفر بالمستقبل القريب ومنتهية كمية بشكل نهائي حتى إشعار آخر";
       const PLACEHOLDER_IMG =
         "data:image/svg+xml;charset=utf-8," +
         encodeURIComponent(
@@ -209,6 +210,9 @@ function debounce(fn, ms) {
         filteredProducts: [],
         homeProducts: [],
         outSet: new Set(),
+        unavailableSet: new Set(),
+        soonSet: new Set(),
+        soonDates: new Map(),
         favorites: new Set(),
         category: "HOME",
         query: "",
@@ -2290,7 +2294,7 @@ function debounce(fn, ms) {
             const qty = Math.max(1, Math.min(999, Number(row?.qty) || 1));
             const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
             if (!p) continue;
-            if (p.isOut) continue;
+            if (p.isOut || p.isUnavailable || p.isSoon) continue;
             state.cart.set(cartKey(p), { product: p, qty });
           }
         } catch {}
@@ -2413,7 +2417,7 @@ function debounce(fn, ms) {
       }
       function addToCart(code) {
         const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
-        if (!p || p.isOut) return;
+        if (!p || p.isOut || p.isUnavailable || p.isSoon) return;
         const k = cartKey(p);
         const it = state.cart.get(k);
         const nextQty = it ? Math.max(1, Math.min(999, Number(it.qty) + 1)) : 1;
@@ -2711,7 +2715,7 @@ function debounce(fn, ms) {
         
         const buildPill = (cat, label) => {
           const on = c === cat;
-          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : "";
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : cat === "SOON" ? " pill-soon" : "";
           return `<button class="pill${tone}" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
@@ -2719,6 +2723,7 @@ function debounce(fn, ms) {
         let topHtml = "";
         topHtml += buildPill("HOT", "عروض مغرية");
         topHtml += buildPill("OUT", "منتهي كمية");
+        topHtml += buildPill("SOON", "قريباً");
         topHtml += buildPill("FAVORITES", "مفضلة");
         
         const allCats = (Array.isArray(state.mainCategories) && state.mainCategories.length ? state.mainCategories : (Array.isArray(state.categories) ? state.categories : []));
@@ -2748,12 +2753,13 @@ function debounce(fn, ms) {
         const buildSidebarPill = (cat, label) => {
           if (searchTerm && !label.toLowerCase().includes(searchTerm)) return '';
           const on = c === cat;
-          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : "";
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : cat === "SOON" ? " pill-soon" : "";
           return `<button class="pill${tone}" style="width: 100%; text-align: right; border-radius: 8px; padding: 12px; margin-bottom: 5px;" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
         sidebarHtml += buildSidebarPill("HOT", "عروض مغرية");
         sidebarHtml += buildSidebarPill("OUT", "منتهي كمية");
+        sidebarHtml += buildSidebarPill("SOON", "قريباً");
         sidebarHtml += buildSidebarPill("FAVORITES", "مفضلة");
         for (const cat of allCats) {
           if (!cat || !cat.key || !cat.name) continue;
@@ -2841,6 +2847,16 @@ function debounce(fn, ms) {
         if (state.hotSet && state.hotSet.has(c)) return true;
         return false;
       }
+      function productStatusRank(p) {
+        if (!p) return 1;
+        if (p.isSoon) return 0;
+        if (p.isUnavailable) return 3;
+        if (p.isOut) return 2;
+        return 1;
+      }
+      function sortProductsByStatus(list) {
+        return [...(Array.isArray(list) ? list : [])].sort((a, b) => productStatusRank(a) - productStatusRank(b));
+      }
       function applyFilters() {
         const q = String(state.query ?? "").trim();
         const tokens = buildSearchTokens(q);
@@ -2853,6 +2869,7 @@ function debounce(fn, ms) {
           if (state.category === "FAVORITES") list = list.filter((p) => isFavorite(p.code));
           if (state.category === "HOT") list = list.filter((p) => isHotCode(p.code));
           if (state.category === "OUT") list = list.filter((p) => p.isOut);
+          if (state.category === "SOON") list = list.filter((p) => p.isSoon);
           if (String(state.category || "").startsWith("SUB:")) {
             // filter to a specific subcategory (flat list with pagination)
             const parts = String(state.category || "").split(":");
@@ -2882,6 +2899,11 @@ function debounce(fn, ms) {
             renderHome();
             return;
           }
+          // «غير متوفر» is hidden from category pages/filters and only appears
+          // in general shop results and search results (at the very end).
+          if (state.category && state.category !== "ALL") {
+            list = list.filter((p) => !p.isUnavailable);
+          }
         }
 
         showShopView();
@@ -2898,19 +2920,27 @@ function debounce(fn, ms) {
         if (!hasQuery) {
           if (state.sortMode === "PRICE_ASC") list = [...list].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
           if (state.sortMode === "PRICE_DESC") list = [...list].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+          if (state.category === "SOON") {
+            list = [...list].sort((a, b) => String(a.arrivalDate || "9999-12-31").localeCompare(String(b.arrivalDate || "9999-12-31")));
+          }
         }
-        
-        const available = list.filter(p => !p.isOut);
-        const outOfStock = list.filter(p => p.isOut);
-        list = [...available, ...outOfStock];
+        // Sort status buckets: قريباً first, then available, then منتهي كمية, then غير متوفر at the very end.
+        list = sortProductsByStatus(list);
         
         state.filteredProducts = list;
         render();
+      }
+      function productActionButton(p, addLabel = "إضافة") {
+        if (p?.isUnavailable) return `<button class="btn btn-muted" type="button" disabled>غير متوفر</button>`;
+        if (p?.isSoon) return `<button class="btn btn-muted" type="button" disabled>قريباً</button>`;
+        if (p?.isOut) return `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`;
+        return `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">${addLabel}</button>`;
       }
       function renderCard(p, eager = false) {
         const view = state.viewMode;
         const favOn = isFavorite(p.code);
         const isHot = isHotCode(p.code);
+        const showHotBadge = isHot && !p.isUnavailable && !p.isSoon && !p.isOut;
         const priceInfo = productPriceInfo(p);
         
         const allCodes = [p.code];
@@ -2928,16 +2958,14 @@ function debounce(fn, ms) {
         const showDis = (view === "grid" || view === "list" || isDefaultView) && disText;
         const showCode = view === "grid" || view === "list";
         const showAbout1 = view === "grid" || view === "list" || view === "compact";
-        const btn =
-          p.isOut
-            ? `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`
-            : `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">إضافة</button>`;
+        const btn = productActionButton(p, "إضافة");
         return `
-          <article class="card${isHot ? " is-hot" : ""}${p.isOut ? " is-out" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-hot="${isHot ? "true" : "false"}" data-out="${p.isOut ? "true" : "false"}">
+          <article class="card${showHotBadge ? " is-hot" : ""}${p.isSoon ? " is-soon" : ""}${p.isOut ? " is-out" : ""}${p.isUnavailable ? " is-unavailable" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-hot="${showHotBadge ? "true" : "false"}" data-out="${p.isOut ? "true" : "false"}" data-soon="${p.isSoon ? "true" : "false"}" data-unavailable="${p.isUnavailable ? "true" : "false"}">
             <button class="fav-btn" type="button" data-fav="${escapeHtmlAttr(p.code)}" aria-pressed="${favOn ? "true" : "false"}" aria-label="المفضلة">${
           favOn ? "♥" : "♡"
         }</button>
-            ${isHot ? `<div class="hot-badge">مميز</div>` : ""}
+            ${showHotBadge ? `<div class="hot-badge">مميز</div>` : ""}
+            ${p.isSoon ? `<div class="soon-badge">قريباً</div>` : ""}
             <div class="thumb">
               <img
                 src="${escapeHtmlAttr(src)}"
@@ -2955,6 +2983,7 @@ function debounce(fn, ms) {
             </div>
             <div class="card-body">
               <p class="name">${escapeHtml(p.name)}</p>
+              ${p.isSoon && p.arrivalDate ? `<div class="soon-date">يتوفر بتاريخ ${escapeHtml(p.arrivalDate)}</div>` : ""}
               ${showCode ? `<div class="code">${escapeHtml(p.code)}</div>` : ""}
               ${showAbout1 ? `<p class="desc">${escapeHtml(p.about1)}</p>` : ""}
               ${showDis ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
@@ -2995,7 +3024,11 @@ function debounce(fn, ms) {
         state.currentMainKey = main.key;
         els.grid.setAttribute("data-view", state.viewMode);
         els.grid.style.display = "block";   // make the container full-width block so nested grids fill properly
-        const totalCount = main.subs.reduce((a, s) => a + s.codes.size, 0);
+        let totalCount = 0;
+        for (const sub of main.subs) {
+          if (!sub.codes || sub.codes.size === 0) continue;
+          totalCount += (state.allProducts || []).filter(p => p && !p.isUnavailable && sub.codes.has(normalizeCodeKey(p.code))).length;
+        }
         let html = `<div class="cat-page">
           <h2 class="cat-page-title">${escapeHtml(main.name)} <span class="cat-sub-count">${totalCount} منتج</span></h2>`;
         const sections = [];
@@ -3003,10 +3036,8 @@ function debounce(fn, ms) {
           if (!sub.codes || sub.codes.size === 0) continue;
           const key = sub.key;
           const limit = state.subCatLimits[key] || 5;
-          const products = (state.allProducts || []).filter(p => sub.codes.has(normalizeCodeKey(p.code)));
-          const available = products.filter(p => !p.isOut);
-          const outOfStock = products.filter(p => p.isOut);
-          const ordered = [...available, ...outOfStock];
+          const products = (state.allProducts || []).filter(p => p && !p.isUnavailable && sub.codes.has(normalizeCodeKey(p.code)));
+          const ordered = sortProductsByStatus(products);
           const visible = ordered.slice(0, limit);
           let section = `<div class="cat-sub-section">
             <h3 class="cat-sub-title">${escapeHtml(sub.name)} <span class="cat-sub-count">${ordered.length} منتج</span></h3>
@@ -3193,10 +3224,7 @@ function debounce(fn, ms) {
           }
         }
         const hasNav = thumbItems.length > 1;
-        const btn =
-          p.isOut
-            ? `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`
-            : `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">إضافة إلى السلة</button>`;
+        const btn = productActionButton(p, "إضافة إلى السلة");
         if (normalizeCodeKey(state.suggestExpandedCode) !== normalizeCodeKey(p.code)) state.suggestLimit = 5;
         const suggestedAll = computeSuggestedProducts(p);
         const expanded = normalizeCodeKey(state.suggestExpandedCode) === normalizeCodeKey(p.code);
@@ -3251,7 +3279,7 @@ function debounce(fn, ms) {
             </div>
           </div>
         `;
-        const about2Html = p.about2 ? `<p style="font-size:14px;color:var(--text);white-space:pre-wrap;margin:10px 0 0 0">${escapeHtml(p.about2)}</p>` : "";
+        const noticeHtml = p.isUnavailable ? `<div class="unavailable-notice">${escapeHtml(UNAVAILABLE_ABOUT_TEXT)}</div>` : "";
         
         els.productDetails.innerHTML = `
           <div style="display:grid;gap:12px">
@@ -3287,6 +3315,9 @@ function debounce(fn, ms) {
               ${thumbs ? `<div class="gallery-rail">${thumbs}</div>` : ""}
             </div>
             <div class="card-body" style="gap:10px">
+              ${p.isSoon ? `<div class="soon-badge" style="position:static;width:fit-content;">قريباً</div>` : ""}
+              ${p.isSoon && p.arrivalDate ? `<div class="soon-date">يتوفر بتاريخ ${escapeHtml(p.arrivalDate)}</div>` : ""}
+              ${noticeHtml}
               ${p.about1 ? `<div class="desc" style="font-size:14px;line-height:1.75;color:var(--primary-3);font-weight:900;">${formatAboutTextPlain(p.about1)}</div>` : ""}
               ${p.about2 ? `<div class="desc" style="font-size:14px;line-height:1.75;">${formatAboutTextPlain(p.about2)}</div>` : ""}
               ${disText ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
@@ -3311,14 +3342,32 @@ function debounce(fn, ms) {
         `;
       }
       async function copyText(text) {
+        const s = String(text ?? "");
         try {
-          await navigator.clipboard.writeText(String(text ?? ""));
-          showToast("تم النسخ", 1500);
-          return true;
-        } catch {
-          showToast("لم يتم النسخ", 1800);
-          return false;
-        }
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(s);
+            showToast("تم النسخ", 1500);
+            return true;
+          }
+        } catch {}
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = s;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          ta.style.pointerEvents = "none";
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand("copy");
+          ta.remove();
+          if (ok) {
+            showToast("تم النسخ", 1500);
+            return true;
+          }
+        } catch {}
+        showToast("لم يتم النسخ", 1800);
+        return false;
       }
       function productUrlForCode(code) {
         const c = String(code ?? "").trim();
@@ -3343,36 +3392,45 @@ function debounce(fn, ms) {
         }
         return lines.length ? lines.join("\n") : "—";
       }
+      function productStatusLabelForShare(p) {
+        if (p?.isUnavailable) return "غير متوفر";
+        if (p?.isSoon) return p.arrivalDate ? `قريباً — يتوفر بتاريخ ${String(p.arrivalDate)}` : "قريباً";
+        if (p?.isOut) return "منتهي الكمية";
+        if (p && isHotCode(p.code)) return "متوفر — مميز (عرض مغري)";
+        return "متوفر";
+      }
       function buildProductShareText(p) {
         const code = String(p?.code || "").trim();
         const name = String(p?.name || "").trim();
-        const price = Number(p?.price) || 0;
+        const priceInfo = productPriceInfo(p);
         const dis = discountSummaryForShare(p);
         const link = productUrlForCode(code);
         const about1 = String(p?.about1 || "").trim();
+        const about2 = String(p?.about2 || "").trim();
+        const status = productStatusLabelForShare(p);
         const lines = [];
-        lines.push(`code: ${code || "—"}`);
-        lines.push(`name: ${name || "—"}`);
-        lines.push(`price: ${sypText(price)}`);
+        lines.push(`اسم المنتج: ${name || "—"}`);
+        lines.push(`الكود: ${code || "—"}`);
+        lines.push(`السعر: ${priceInfo.hasRange ? priceInfo.text : sypText(Number(p?.price) || 0)}`);
+        lines.push(`حالة المنتج: ${status}`);
         lines.push(`الخصومات:`);
         lines.push(dis ? dis : "—");
+        lines.push(``);
         lines.push(`الوصف:`);
         lines.push(about1 || "—");
+        lines.push(``);
+        lines.push(`التفاصيل:`);
+        lines.push(about2 || "—");
+        lines.push(``);
         lines.push(`الرابط: ${link}`);
         return lines.join("\n");
       }
       async function shareProductByCode(code) {
         const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
         if (!p) return;
-        const link = productUrlForCode(p.code);
         const text = buildProductShareText(p);
-        try {
-          if (navigator.share) {
-            await navigator.share({ text, url: link, title: p.name || CONFIG.BRAND });
-            return;
-          }
-        } catch {}
-        await copyText(text);
+        const ok = await copyText(text);
+        if (ok) showToast("تم نسخ تفاصيل المنتج", 1800);
       }
       function splitText(text, maxLen) {
         const t = String(text ?? "");
@@ -3482,32 +3540,34 @@ function debounce(fn, ms) {
         const lines = [];
         lines.push(`HJY.co`);
         lines.push(`----------------`);
-        lines.push(`رقم الهاتف: ${String(details.phone || "—")}`);
-        lines.push(`المحافظة: ${String(details.gov || "—")}`);
-        lines.push(`طريقة الاستلام: ${String(details.shipTypeLabel || "—")}`);
-        if (details.shipType === "GOV") {
-          lines.push(`الاسم الثلاثي: ${String(details.fullName || "—")}`);
-          lines.push(`عنوان مركز الشحن: ${String(details.shipCenter || "—")}`);
-          lines.push(`شركة الشحن: ${String(details.carrier || "—")}`);
-          if (details.branchNote) lines.push(`ملاحظة الفرع: ${String(details.branchNote)}`);
-        } else if (details.shipType === "DAMASCUS") {
-          lines.push(`الاسم الثلاثي: ${String(details.fullName || "—")}`);
-          lines.push(`الخيار: ${String(details.damascusType || "—")}`);
-          if (details.damascusType === "توصيل مجاني") {
-            lines.push(`الموقع العام: ${String(details.locGeneral || "—")}`);
-            lines.push(`الموقع التفصيلي: ${String(details.locDetail || "—")}`);
-            lines.push(`نطاق الوقت المفضل: ${String(details.timeRange || "—")}`);
-          }
+        // كل الحقول تظهر دائمًا (الفارغ = —) مع سطر فراغ بين كل حقل وآخر
+        const headerFields = [
+          ["رقم الهاتف", details.phone],
+          ["المحافظة", details.gov],
+          ["الاسم الثلاثي", details.fullName],
+          ["طريقة الاستلام", details.shipTypeLabel],
+          ["الخيار", details.damascusType],
+          ["الموقع العام", details.locGeneral],
+          ["الموقع التفصيلي", details.locDetail],
+          ["نطاق الوقت المفضل", details.timeRange],
+          ["عنوان مركز الشحن", details.shipCenter],
+          ["شركة الشحن", details.carrier],
+          ["ملاحظة الفرع", details.branchNote],
+          ["موقع على الخريطة", details.mapLink],
+          ["ملاحظات", details.notes],
+        ];
+        for (const [label, value] of headerFields) {
+          const v = String(value == null ? "" : value).trim();
+          lines.push(`${label}: ${v || "—"}`);
+          lines.push(``);
         }
-        if (details.mapLink) lines.push(`موقع على الخريطة: ${String(details.mapLink)}`);
-        lines.push(`ملاحظات: ${String(details.notes || "—")}`);
-        lines.push(``);
         lines.push(`----------------`);
         lines.push(`المشتريات:`);
         let total = 0;
         let baseTotal = 0;
         let totalSyp = 0;
         let baseTotalSyp = 0;
+        let itemNo = 0;
         for (const it of Array.from(state.cart.values())) {
           const p = it.product;
           const qty = Math.max(1, Number(it.qty) || 1);
@@ -3523,7 +3583,9 @@ function debounce(fn, ms) {
           const baseLineSyp = toSyp(base) * qty;
           totalSyp += lineSyp;
           baseTotalSyp += baseLineSyp;
+          itemNo++;
           lines.push(``);
+          lines.push(`#${itemNo}`);
           lines.push(`الكود: ${p.code}`);
           lines.push(`الاسم: ${p.name}`);
           lines.push(`الكمية: ${qty}`);
@@ -3555,13 +3617,17 @@ function debounce(fn, ms) {
       async function loadCategorization() {
         state.outSet.clear();
         state.hotSet.clear();
+        state.unavailableSet.clear();
+        state.soonSet.clear();
+        state.soonDates = new Map();
         state.homeProducts = [];
         state.categories = [];
         
-        const [res, resA, resB] = await Promise.all([
+        const [res, resA, resB, resSoon] = await Promise.all([
           fetchTextCached("data/categories.csv", 60 * 1000),
           fetchTextCached("data/SubcategoriesA.csv", 60 * 1000),
           fetchTextCached("data/SubcategoriesB.csv", 60 * 1000),
+          fetchTextCached("data/soon_dates.csv", 60 * 1000),
         ]);
         if (!res) return;
         
@@ -3575,11 +3641,13 @@ function debounce(fn, ms) {
         const outIdx = headers.findIndex(h => h === "منتهي كمية");
         const hotIdx = headers.findIndex(h => h === "رائج");
         const homeIdx = headers.findIndex(h => h === "صفحة رئيسية");
+        const unavailableIdx = headers.findIndex(h => h === "غير متوفر");
+        const soonIdx = headers.findIndex(h => h === "قريباً");
         
         // Map other columns to categories
         const customCats = [];
         for (let i = 0; i < headers.length; i++) {
-          if (i !== outIdx && i !== hotIdx && i !== homeIdx && headers[i]) {
+          if (i !== outIdx && i !== hotIdx && i !== homeIdx && i !== unavailableIdx && i !== soonIdx && headers[i]) {
             customCats.push({ index: i, name: headers[i], codes: new Set() });
           }
         }
@@ -3590,11 +3658,27 @@ function debounce(fn, ms) {
           if (outIdx !== -1 && row[outIdx]) state.outSet.add(normalizeCodeKey(row[outIdx]));
           if (hotIdx !== -1 && row[hotIdx]) state.hotSet.add(normalizeCodeKey(row[hotIdx]));
           if (homeIdx !== -1 && row[homeIdx]) homeCodes.push(normalizeCodeKey(row[homeIdx]));
+          if (unavailableIdx !== -1 && row[unavailableIdx]) state.unavailableSet.add(normalizeCodeKey(row[unavailableIdx]));
+          if (soonIdx !== -1 && row[soonIdx]) state.soonSet.add(normalizeCodeKey(row[soonIdx]));
           
           for (const cat of customCats) {
             if (row[cat.index]) {
               cat.codes.add(normalizeCodeKey(row[cat.index]));
             }
+          }
+        }
+        // Product arrival dates (for the "قريباً" category)
+        if (resSoon && resSoon.text) {
+          for (const rawLine of String(resSoon.text).split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith("#")) continue;
+            if (/^code\s*[;,]/i.test(line)) continue;
+            const sep = line.includes(";") ? ";" : ",";
+            const idx = line.indexOf(sep);
+            if (idx <= 0) continue;
+            const c = normalizeCodeKey(line.slice(0, idx));
+            const d = String(line.slice(idx + 1)).trim();
+            if (c && d) state.soonDates.set(c, d);
           }
         }
         
@@ -3688,6 +3772,7 @@ function debounce(fn, ms) {
         const rest = [];
         for (const other of state.allProducts) {
           if (!other) continue;
+          if (other.isOut || other.isUnavailable) continue;
           const ok = normalizeCodeKey(other.code);
           if (!ok || ok === key) continue;
           if (ok.startsWith(prefix)) exact.push(other);
@@ -3708,7 +3793,8 @@ function debounce(fn, ms) {
         const src = cand[0] || PLACEHOLDER_IMG;
         const priceInfo = productPriceInfo(p);
         return `
-          <article class="card${p.isOut ? " is-out" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-out="${p.isOut ? "true" : "false"}" style="min-height:200px">
+          <article class="card${p.isSoon ? " is-soon" : ""}${p.isOut ? " is-out" : ""}${p.isUnavailable ? " is-unavailable" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-out="${p.isOut ? "true" : "false"}" data-soon="${p.isSoon ? "true" : "false"}" data-unavailable="${p.isUnavailable ? "true" : "false"}" style="min-height:200px">
+            ${p.isSoon ? `<div class="soon-badge">قريباً</div>` : ""}
             <div class="thumb">
               <img
                 src="${escapeHtmlAttr(src)}"
@@ -3725,6 +3811,7 @@ function debounce(fn, ms) {
             </div>
             <div class="card-body" style="gap:6px">
               <p class="name">${escapeHtml(p.name)}</p>
+              ${p.isSoon && p.arrivalDate ? `<div class="soon-date">يتوفر بتاريخ ${escapeHtml(p.arrivalDate)}</div>` : ""}
               <div class="prices">
                 <span class="price-now">${escapeHtml(priceInfo.text)}</span>
               </div>
@@ -3973,10 +4060,8 @@ function debounce(fn, ms) {
           if (p) picked.push(p);
         }
         
-        const available = picked.filter(p => !p.isOut);
-        const outOfStock = picked.filter(p => p.isOut);
-        
-        state.homeProducts = [...available, ...outOfStock];
+        // «غير متوفر» is reserved for general shop/search results only.
+        state.homeProducts = sortProductsByStatus(picked.filter(p => !p.isUnavailable));
         setHomeStatus("", false);
       }
       async function loadProducts(fxPromise = null) {
@@ -4043,7 +4128,10 @@ function debounce(fn, ms) {
               const disRules = parseDisRules(disRaw);
               const photoList = parsePhotoList(photoRaw);
               const key = normalizeCodeKey(code);
-              const isOut = state.outSet.has(key);
+              const isUnavailable = state.unavailableSet.has(key);
+              const isSoon = !isUnavailable && state.soonSet.has(key);
+              const isOut = !isUnavailable && !isSoon && state.outSet.has(key);
+              const arrivalDate = isSoon ? String(state.soonDates.get(key) || "").trim() : "";
               const p = {
                 code: String(code).trim(),
                 name: name || code,
@@ -4055,6 +4143,9 @@ function debounce(fn, ms) {
                 disRaw,
                 disNote,
                 isOut,
+                isUnavailable,
+                isSoon,
+                arrivalDate,
                 search: `${code} ${name} ${about1} ${about2}`.trim(),
               };
               productsByCode.set(key, p);

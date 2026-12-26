@@ -2,6 +2,13 @@
    HJY ADMIN — SOFT PRO THEME (visual layer)
    Loaded after admin.css; does not change any data/logic.
    ============================================================ */
+@font-face {
+  font-family: "IOS 15 Heavy";
+  src: url("../../ios-15-heavy.ttf") format("truetype");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
   --primary: #4f46e5;
   --primaryDark: #4338ca;
@@ -25,8 +32,9 @@
 }
 
 html, body { min-height: 100%; }
+button, input, select, textarea { font-family: inherit; }
 body {
-  font-family: "IBM Plex Sans Arabic", Inter, "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "IOS 15 Heavy", "IBM Plex Sans Arabic", Inter, "Segoe UI", Tahoma, Arial, sans-serif;
   background:
     radial-gradient(1100px 520px at 100% -10%, rgba(79, 70, 229, .11), transparent 62%),
     radial-gradient(900px 500px at 0% 0%, rgba(14, 165, 233, .10), transparent 60%),

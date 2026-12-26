@@ -70,11 +70,15 @@ photo/                     صور المنتجات + files.txt (فهرس الص�
 about/ , QA/               نصوص الصفحات والأسئلة
 customer_photo/ photo-stouk/  صور العملاء والمعرض
 admin/                     لوحة الإدارة + الخادم + الاختبارات (نطاق منفصل)
+photo/thumbs/              صور مصغرة للبطاقات (thumb_<CODE>.webp) + photo/thumbs.txt
+tools/generate_photo_thumbs.py  توليد المصغرات من صور المنتجات الحالية
 AGENTS.md                  هذا الملف
 docs/ARCHITECTURE.md       الخريطة التقنية
 PROJECT_LOG.md             السجل التاريخي (مرجع الحقيقة للتغييرات)
 README.md                  دليل بشري مختصر
 ```
+
+> عند إضافة/تغيير صور منتجات: شغّل `admin\venv\Scripts\python.exe tools\generate_photo_thumbs.py` لتحديث `photo/thumbs/` و`photo/thumbs.txt`. الموقع يدمج المصغرات تلقائيًا تحت مفاتيح `thumb_<CODE>`، و`photo/files.txt` وADMIN لا يتأثران. إذا لم توجد مصغرة يعمل الموقع بالصورة الكاملة كاحتياط.
 
 تفاصيل تدفق البيانات والدوال في `docs/ARCHITECTURE.md`.
 

@@ -261,6 +261,28 @@ admin\.runtime\browser-profile
 
 ## 10) سجل التعديلات (أضف الجديد في الأعلى)
 
+### 2026-12-26 — إصلاح العنوان + الصور المصغرة + تصنيف WS01 + إتاحة الوصول
+
+- **نطاق التعديل:** الموقع العام + بيانات التصنيفات (`SubcategoriesA/B.csv`) + صور مصغرة جديدة + التوثيق. **لم يُعدّل أي ملف تحت `admin/`.**
+- **#1 عنوان الصفحة/OG:** أُضيف `setMetaContent(attr,val)` و`resetPageMeta()` بجانب `updateOGMeta`، ويُستدعى `resetPageMeta()` في `showHomeView`, `showShopView`, `showProductView`, `showCheckoutView`, `showInfoView`, `showQaView`, `showOrdersView`. النتيجة: بعد فتح منتج ثم الرجوع للمتجر/الرئيسية يعود `document.title` و`og:title`/`description`/`image`/`url` و`twitter:*` للقيم الافتراضية. (تم التحقق: prodTitle = اسم المنتج، shopTitle/backTitle = عنوان الموقع).
+- **#2 المنتجات بلا صور:** البحث في كل المشروع و`backups/` لم يجد أي صورة لـ `LDR01`, `EVE72-30`, `RX16`, `SB200-48-A`، لذلك لا يمكن إصلاحها دون صور حقيقية من المستخدم؛ تبقى بالصورة البديلة (وليست مكسورة).
+- **#3 التصنيف:**
+  - أُضيف الفرع الفرعي «حساسات عامة» تحت الفئة الرئيسية «حساسات» في `SubcategoriesA.csv` (العمود 10).
+  - أُضيف عمود «حساسات عامة» إلى `SubcategoriesB.csv` ورُبط به المنتج `WS01` (حساس وجود الماء). تم تصحيح محاذاة الأعمدة (45 عمودًا لكل الصفوف) والتحقق من ظهور «حساسات عامة — 1 منتج» في الموقع.
+  - `smart-home-wifi.csv` بقي فارغًا (ترويسة فقط) ولم يُحذف حفاظًا على مساحة العمل؛ غير مُدرج كمشكلة وظيفية.
+- **#4 إتاحة الوصول:**
+  - viewport أصبح `width=device-width, initial-scale=1.0` (إزالة `maximum-scale=1.0, user-scalable=no`).
+  - إضافة `aria-label` إلى: `catsSearchInput`, `searchInput`, `carrierSelect`, `readShippingAgree`, `agreePolicyInput`, `complaintContact`, `complaintInput`, `ratingMsg`، والحقول الديناميكية: `gallerySearchInput`, `galleryCatSelect`, `videosSearchInput`, حقول الكمية، `branchSearchInput`، ونموذج الإبلاغ عن مشكلة بالمنتج.
+  - Lighthouse محليًا (الرئيسية وإتمام الطلب): Accessibility **100** / Best Practices **100** / SEO **100** مع 0 failures.
+- **#5 الصور المصغرة:**
+  - أُنشئ `tools/generate_photo_thumbs.py` (Pillow) يختار الصورة الأساسية لكل منتج ويولّد `photo/thumbs/thumb_<CODE>.webp` (حد أقصى 420×420، جودة WebP 72).
+  - النتيجة: **245 صورة مصغرة** بإجمالي **2.04MB** (متوسط ~8.5KB)؛ 4 منتجات بلا صورة تم تخطيها.
+  - كُتب `photo/thumbs.txt` يحتوي مسارات المصغرات فقط (بدون تعديل `photo/files.txt` حتى لا تتأثر مكتبة ADMIN).
+  - `loadPhotoIndex()` يحمّل `photo/thumbs.txt` بالتوازي مع `photo/files.txt` ويضيف مفاتيح `thumb_<CODE>` إلى `photoIndexMap`؛ بطاقات المنتجات تستخدم المصغرة أولًا ثم الصورة الكاملة كاحتياط، وصفحة المنتج تبقى على الصور الكاملة.
+  - تم التحقق: `homeFirstSrc = photo/thumbs/thumb_KR1201.webp`، وبطاقة `LOCK12-MINI` تستخدم `photo/thumbs/thumb_LOCK12-MINI.webp` مع `photo/LOCK12-MINI.webp` كاحتياط، ولا صور مكسورة.
+- **الإصدارات:** `main.css?v=20`, `main.js?v=28`, `sw.js hjy-site-v27` (لم يُرفع SW لتجنب مسح cache). ADMIN بلا تغيير.
+- **الفحص:** لا أخطاء JavaScript؛ `check_data.py`: OK؛ اختبار العنوان بعد الرجوع OK؛ تصنيف WS01 OK؛ Lighthouse 100/100/100. ملاحظات #6-7-8 مؤجلة للنقاش حسب طلب المستخدم.
+
 ### 2026-12-26 — محاذاة بطاقات المنتجات + المفضلة بالأحمر + ذهبي ملكي أعمق
 
 - **نطاق التعديل:** الموقع العام (`index.html`, `css/main.css`, `js/main.js`) + التوثيق. **لم يُعدّل أي ملف تحت `admin/` ولا أي بيانات.**

@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>HJY.co - متجر إلكترونيات ولوازم الطاقة</title>
     <meta name="description" content="HJY.co - متجر إلكترونيات، بطاريات، انفرترات، تحكم عن بعد ولوازم الطاقة في سوريا. أسعار منافسة وشحن لكافة المحافظات." />
     <meta name="theme-color" content="#057bb8" />
@@ -52,7 +52,7 @@
         <button id="catsSidebarClose" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--text)">&times;</button>
       </div>
       <div style="margin-bottom:10px;">
-        <input type="text" id="catsSearchInput" placeholder="بحث ضمن الفئات..." style="width:100%; padding:12px; border:1px solid var(--border); border-radius:12px;">
+        <input type="text" id="catsSearchInput" aria-label="بحث ضمن الفئات" placeholder="بحث ضمن الفئات..." style="width:100%; padding:12px; border:1px solid var(--border); border-radius:12px;">
       </div>
       <div id="catsSidebarList" style="display:flex; flex-direction:column; gap:10px;"></div>
     </div>
@@ -67,7 +67,7 @@
             <div class="search" role="search">
               <div class="search-field">
                 <img class="search-logo" src="logo.webp" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()" />
-                <input id="searchInput" type="search" placeholder="يرجى كتابة كلمات مفتاحية هنا" autocomplete="off" />
+                <input id="searchInput" type="search" aria-label="بحث المنتجات" placeholder="يرجى كتابة كلمات مفتاحية هنا" autocomplete="off" />
                 <button class="search-btn" id="searchBtn" type="button" aria-label="بحث">🔍</button>
               </div>
               <select class="select" id="sortSelect" aria-label="ترتيب البحث">
@@ -293,7 +293,7 @@
                   <div class="panel-sub" style="font-weight:900;color:var(--text)">شركة الشحن</div>
                   <div class="mini-note">يرجى اختيار مسارات , نتعامل مع القدموس فقط للضرورة</div>
                   <div class="mini-note">شحن سهل وبسيط وخلال يومين ورخيص</div>
-                  <select id="carrierSelect" class="select" style="padding:12px;border-radius:12px;width:100%">
+                  <select id="carrierSelect" aria-label="شركة الشحن" class="select" style="padding:12px;border-radius:12px;width:100%">
                     <option value="">اختر شركة الشحن</option>
                   </select>
                 </div>
@@ -336,14 +336,14 @@
                 </div>
 
                 <div class="checkrow">
-                  <input id="readShippingAgree" type="checkbox" checked />
+                  <input id="readShippingAgree" type="checkbox" aria-label="أنا قرأت جميع تفاصيل الشحن وعلى دراية تامة بكيفية الشحن" checked />
                   <div style="display:grid;gap:4px">
                     <div style="font-weight:900">انا قرأت جميع تفاصيل الشحن وعلى دراية تامة كيف يتم</div>
                     <button class="btn btn-ghost" id="openShippingBtn" type="button" style="width:fit-content">تفاصيل الشحن</button>
                   </div>
                 </div>
                 <div class="checkrow">
-                  <input id="agreePolicyInput" type="checkbox" checked />
+                  <input id="agreePolicyInput" type="checkbox" aria-label="أنا مطلع على تفاصيل المنتج وشروط الكفالة وموافق على سياسة المتجر" checked />
                   <div style="font-weight:900">انا مطلع على كافة تفاصيل المنتج وشروط كفالة وموافق على سياسة متجركم</div>
                 </div>
               </div>
@@ -500,8 +500,8 @@
               <div id="customerGallery" class="customer-gallery"></div>
             </div>
             <form id="complaintForm" style="display:none;gap:10px;max-width:520px;margin-inline:auto">
-              <input id="complaintContact" type="text" placeholder="رقم الواتس او معرف التيلغرام (اختياري)" style="padding:12px;border:1px solid var(--border);border-radius:12px" />
-              <textarea id="complaintInput" required placeholder="لكي نحسن من خدماتنا يرجى كتابة المشكلة هنا :" style="padding:12px;border:1px solid var(--border);border-radius:12px;min-height:120px;resize:vertical"></textarea>
+              <input id="complaintContact" type="text" aria-label="رقم الواتساب أو معرف التيليغرام (اختياري)" placeholder="رقم الواتس او معرف التيلغرام (اختياري)" style="padding:12px;border:1px solid var(--border);border-radius:12px" />
+              <textarea id="complaintInput" required aria-label="تفاصيل الشكوى" placeholder="لكي نحسن من خدماتنا يرجى كتابة المشكلة هنا :" style="padding:12px;border:1px solid var(--border);border-radius:12px;min-height:120px;resize:vertical"></textarea>
               <button class="btn btn-primary" type="submit">إرسال شكوى</button>
               <div class="panel-sub" id="complaintNote" style="display:none">تم إرسال الشكوى.</div>
             </form>
@@ -515,7 +515,7 @@
                 <option value="جيدا جدا">جيدا جدا</option>
                 <option value="ممتاز جدا">ممتاز جدا</option>
               </select>
-              <textarea id="ratingMsg" required placeholder="اكتب ملاحظتك أو اقتراحك..." style="padding:12px;border:1px solid var(--border);border-radius:12px;min-height:120px;resize:vertical"></textarea>
+              <textarea id="ratingMsg" required aria-label="ملاحظتك أو اقتراحك" placeholder="اكتب ملاحظتك أو اقتراحك..." style="padding:12px;border:1px solid var(--border);border-radius:12px;min-height:120px;resize:vertical"></textarea>
               <button class="btn btn-primary" type="submit">إرسال</button>
               <div class="panel-sub" id="ratingDone" style="display:none">تم إرسال التقييم.</div>
             </form>
@@ -622,6 +622,6 @@
         window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
       }
     </script>
-    <script src="js/main.js?v=27"></script>
+    <script src="js/main.js?v=28"></script>
   </body>
 </html>

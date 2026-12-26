@@ -781,9 +781,9 @@ function debounce(fn, ms) {
           const catOptions = groups.map((g) => `<option value="${escapeHtmlAttr(g.name)}">${escapeHtml(g.name)}</option>`).join("");
           html += `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
               <div class="search" style="flex:1;min-width:220px;padding:8px 10px">
-                <input id="gallerySearchInput" class="search-input" placeholder="${type === "videos" ? "بحث عن فيديو..." : "بحث في الصور..."}" />
+                <input id="gallerySearchInput" class="search-input" aria-label="${type === "videos" ? "بحث عن فيديو" : "بحث في الصور"}" placeholder="${type === "videos" ? "بحث عن فيديو..." : "بحث في الصور..."}" />
               </div>
-              <select id="galleryCatSelect" class="select" style="padding:10px;border-radius:12px;width:auto"><option value="">كل الأقسام</option>${catOptions}</select>
+              <select id="galleryCatSelect" aria-label="قسم المعرض" class="select" style="padding:10px;border-radius:12px;width:auto"><option value="">كل الأقسام</option>${catOptions}</select>
               <span class="mini-note" id="galleryCount">${total} عنصر</span>
             </div>`;
           html += `<div class="about-acc-list">`;
@@ -852,7 +852,7 @@ function debounce(fn, ms) {
         const items = filtered.slice(start, start + per);
         const search = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <div class="search" style="flex:1;min-width:220px;padding:8px 10px">
-              <input id="videosSearchInput" class="search-input" placeholder="بحث عن فيديو..." value="${escapeHtmlAttr(
+              <input id="videosSearchInput" class="search-input" aria-label="بحث عن فيديو" placeholder="بحث عن فيديو..." value="${escapeHtmlAttr(
                 String(state.videosQuery ?? "")
               )}" />
             </div>
@@ -1544,6 +1544,9 @@ function debounce(fn, ms) {
             if (ghPages && !wantsNoCache()) cacheMs = Math.min(cacheMs, 60 * 1000);
             const cacheKey = `hjy_photo_index_v2::${dir}`;
             const prev = cacheMs ? getCachedText(cacheKey, cacheMs) : null;
+            // Optional card thumbnails manifest (separate from photo/files.txt so
+            // the ADMIN photo library is unaffected).
+            const thumbsPromise = fetchTextCached("photo/thumbs.txt", 10 * 60 * 1000).catch(() => null);
             let list = [];
             if (prev) {
               try {
@@ -1562,7 +1565,6 @@ function debounce(fn, ms) {
               }
               if (list.length) setCachedText(cacheKey, JSON.stringify(list));
             }
-            if (!list.length) return;
             const map = new Map();
             for (const path of list) {
               const p = String(path ?? "").trim().replace(/\\/g, "/");
@@ -1571,6 +1573,26 @@ function debounce(fn, ms) {
               const arr = map.get(k) || [];
               arr.push(p);
               map.set(k, arr);
+            }
+            // Merge card thumbnails under "thumb_<code>" keys used by
+            // buildPhotoCandidates(..., isThumb = true).
+            const thumbsRes = await thumbsPromise;
+            if (thumbsRes && thumbsRes.text) {
+              const lines = String(thumbsRes.text)
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .filter((l) => l.length > 0 && !l.startsWith("#"));
+              for (const line of lines) {
+                const raw = line.replace(/\\/g, "/").replace(/^\/+/, "");
+                if (!raw) continue;
+                const p = raw.includes("/") ? raw : `photo/thumbs/${raw}`;
+                const base = p.split("/").pop() || "";
+                const k = safeLower(base.replace(/\.[^./]+$/, "").trim());
+                if (!k) continue;
+                const arr = map.get(k) || [];
+                if (!arr.includes(p)) arr.push(p);
+                map.set(k, arr);
+              }
             }
             photoIndexMap = map;
           } catch {}
@@ -1808,6 +1830,7 @@ function debounce(fn, ms) {
       }
       function showHomeView() {
         setRoute("home");
+        resetPageMeta();
         els.homeView.style.display = "";
         els.shopView.style.display = "none";
         els.productView.style.display = "none";
@@ -1827,6 +1850,7 @@ function debounce(fn, ms) {
       }
       function showShopView() {
         setRoute("shop");
+        resetPageMeta();
         els.homeView.style.display = "none";
         els.shopView.style.display = "";
         els.productView.style.display = "none";
@@ -1844,6 +1868,7 @@ function debounce(fn, ms) {
       }
       function showProductView(code) {
         setRoute("shop");
+        resetPageMeta();
         state.lastMainRoute = "shop";
         els.homeView.style.display = "none";
         els.shopView.style.display = "none";
@@ -1864,6 +1889,7 @@ function debounce(fn, ms) {
       }
       function showCheckoutView() {
         setRoute("checkout");
+        resetPageMeta();
         state.lastMainRoute = "shop";
         els.homeView.style.display = "none";
         els.shopView.style.display = "none";
@@ -1890,6 +1916,7 @@ function debounce(fn, ms) {
       }
       function showInfoView(key) {
         setRoute("info");
+        resetPageMeta();
         els.homeView.style.display = "none";
         els.shopView.style.display = "none";
         els.productView.style.display = "none";
@@ -1913,6 +1940,7 @@ function debounce(fn, ms) {
       }
       function showQaView(selected) {
         setRoute("qa");
+        resetPageMeta();
         els.homeView.style.display = "none";
         els.shopView.style.display = "none";
         els.productView.style.display = "none";
@@ -1932,6 +1960,7 @@ function debounce(fn, ms) {
       }
       function showOrdersView() {
         setRoute("orders");
+        resetPageMeta();
         els.homeView.style.display = "none";
         els.shopView.style.display = "none";
         els.productView.style.display = "none";
@@ -2473,7 +2502,7 @@ function debounce(fn, ms) {
                   <div class="cart-table">
                     <div class="qty-controls">
                       <button type="button" data-dec="${escapeHtmlAttr(p.code)}">-</button>
-                      <input inputmode="numeric" pattern="[0-9]*" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
+                      <input inputmode="numeric" pattern="[0-9]*" aria-label="الكمية" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
                       <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
                     </div>
                     <div class="cart-unit-price">${escapeHtml(sypText(unit))}/قطعة</div>
@@ -2563,7 +2592,7 @@ function debounce(fn, ms) {
                   <div class="cart-table">
                     <div class="qty-controls">
                       <button type="button" data-dec="${escapeHtmlAttr(p.code)}">-</button>
-                      <input inputmode="numeric" pattern="[0-9]*" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
+                      <input inputmode="numeric" pattern="[0-9]*" aria-label="الكمية" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
                       <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
                     </div>
                     <div class="cart-unit-price">
@@ -3064,6 +3093,15 @@ function debounce(fn, ms) {
         renderNewOffer();
         renderWhatNew();
       }
+      function setMetaContent(attr, val) {
+        let m = document.querySelector(`meta[property="${attr}"]`) || document.querySelector(`meta[name="${attr}"]`);
+        if (!m) {
+          m = document.createElement("meta");
+          m.setAttribute(attr.startsWith("og:") ? "property" : "name", attr);
+          document.head.appendChild(m);
+        }
+        m.setAttribute("content", String(val));
+      }
       function updateOGMeta(p) {
         try {
           const base = "https://website888sy.github.io/HJY";
@@ -3073,22 +3111,33 @@ function debounce(fn, ms) {
           const img = cands && cands[0] ? cands[0] : "logo.webp";
           const fullImg = img.indexOf("http") === 0 ? img : `${base}/${img.replace(/^\//, "")}`;
           const url = p ? `${base}/#product=${encodeURIComponent(p.code)}` : `${base}/`;
-          const set = (attr, val) => {
-            let m = document.querySelector(`meta[property="${attr}"]`) || document.querySelector(`meta[name="${attr}"]`);
-            if (!m) {
-              m = document.createElement("meta");
-              m.setAttribute(attr.startsWith("og:") ? "property" : "name", attr);
-              document.head.appendChild(m);
-            }
-            m.setAttribute("content", String(val));
-          };
-          set("og:title", title);
-          set("og:description", desc);
-          set("og:image", fullImg);
-          set("og:url", url);
-          set("twitter:title", title);
-          set("twitter:description", desc);
-          set("twitter:image", fullImg);
+          setMetaContent("og:title", title);
+          setMetaContent("og:description", desc);
+          setMetaContent("og:image", fullImg);
+          setMetaContent("og:url", url);
+          setMetaContent("twitter:title", title);
+          setMetaContent("twitter:description", desc);
+          setMetaContent("twitter:image", fullImg);
+          setMetaContent("description", desc);
+          document.title = title;
+        } catch {}
+      }
+      function resetPageMeta() {
+        try {
+          const base = "https://website888sy.github.io/HJY";
+          const title = "HJY.co - متجر إلكترونيات ولوازم الطاقة";
+          const desc = "متجر إلكترونيات، بطاريات، انفرترات، تحكم عن بعد ولوازم الطاقة في سوريا. أسعار منافسة وشحن لكافة المحافظات.";
+          const ogDesc = "بطاريات، انفرترات، تحكم عن بعد ولوازم الطاقة في سوريا. شحن لكافة المحافظات.";
+          const twDesc = "بطاريات، انفرترات، تحكم عن بعد ولوازم الطاقة في سوريا.";
+          const img = `${base}/logo.webp`;
+          setMetaContent("og:title", title);
+          setMetaContent("og:description", ogDesc);
+          setMetaContent("og:image", img);
+          setMetaContent("og:url", `${base}/`);
+          setMetaContent("twitter:title", title);
+          setMetaContent("twitter:description", twDesc);
+          setMetaContent("twitter:image", img);
+          setMetaContent("description", desc);
           document.title = title;
         } catch {}
       }
@@ -3184,6 +3233,7 @@ function debounce(fn, ms) {
                   <input
                     name="contact"
                     type="text"
+                    aria-label="رقم هاتف واتس أو معرف التيليغرام للرد على الاستفسار"
                     placeholder="رقم هاتف واتس أو معرف التيلغرام للرد على الاستفسار"
                     style="padding:12px;border:1px solid var(--border);border-radius:12px"
                   />
@@ -3191,6 +3241,7 @@ function debounce(fn, ms) {
                   <textarea
                     name="msg"
                     required
+                    aria-label="وصف المشكلة أو الاستفسار"
                     placeholder="وصف المشكلة ؟ لقيت أرخص , مقارنة بمن وماهي مواصفات كاملة + دليل صريح ومباشر عليها ؟ / اقتراحات / استفسار معين  بخصوص المنتج ...الخ"
                     style="padding:12px;border:1px solid var(--border);border-radius:12px;min-height:120px;resize:vertical"
                   ></textarea>
@@ -4477,7 +4528,7 @@ function debounce(fn, ms) {
           <div class="branches-toolbar">
             <div class="branch-search-wrap">
               <span aria-hidden="true">🔍</span>
-              <input id="branchSearchInput" class="branch-search" type="search" autocomplete="off" placeholder="ابحث عن فرع أو ملاحظة..." value="${escapeHtmlAttr(branchPageState.query)}" />
+              <input id="branchSearchInput" class="branch-search" type="search" aria-label="ابحث عن فرع أو ملاحظة" autocomplete="off" placeholder="ابحث عن فرع أو ملاحظة..." value="${escapeHtmlAttr(branchPageState.query)}" />
             </div>
             <div class="branch-gov-pills">${quick}${allBtn}${more}</div>
           </div>

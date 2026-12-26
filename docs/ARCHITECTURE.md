@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
 
 > اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
-> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=20`, `main.js?v=27`, `sw.js hjy-site-v27`.
+> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=20`, `main.js?v=28`, `sw.js hjy-site-v27`.
 
 ---
 
@@ -70,6 +70,7 @@ GitHub
 | المسار | الغرض |
 |---|---|
 | `data-csv/files.txt` | فهرس ملفات المنتجات (سطر لكل ملف) |
+| `photo/thumbs.txt` | فهرس الصور المصغرة للبطاقات (`photo/thumbs/thumb_<CODE>.webp`)، يُنتج عبر `tools/generate_photo_thumbs.py` |
 | `data-csv/*.csv` | منتجات: أعمدة متوقعة `code;name;about1;about2;price;photo;dis` (الفاصل يحدده `parseCsvText`) |
 | `data/categories.csv` | أعمدة خاصة: `منتهي كمية`, `رائج`, `صفحة رئيسية` + أعمدة فئات |
 | `data/SubcategoriesA.csv` | الفئات الرئيسية → الفئات الفرعية |
@@ -144,14 +145,21 @@ GitHub
 
 ### 2.8 الصور
 - `loadPhotoIndex()` (Promise مشترك) يحمّل `photo/files.txt` (أو GitHub API عند الفشل) ويبني `photoIndexMap` (مفتاح lowercase للاسم بدون امتداد → مسارات).
+- يحمّل أيضًا `photo/thumbs.txt` **بالتوازي** ويضيف مفاتيح `thumb_<CODE>` إلى `photoIndexMap`؛ لا تُضاف المصغرات إلى `photo/files.txt` حتى لا تتأثر مكتبة صور ADMIN.
 - `buildPhotoCandidates(code, extraCodes, isThumb)`:
-  - يجرّب `thumb_` أولًا عند `isThumb=true` ثم الاسم الأصلي.
+  - يجرّب `thumb_` أولًا عند `isThumb=true` ثم الاسم الأصلي (بطاقات المنتجات تستخدم `isThumb=true`؛ صفحة تفاصيل المنتج تستخدم `isThumb=false`).
   - يستخدم فهرس الصور أولًا؛ إن وُجد الفهرس فلا يخمّن مسارات مفقودة.
   - يضيف `-1` كصورة ثانوية.
   - الحد الأقصى 24 رابطًا.
+- **توليد المصغرات:** `tools/generate_photo_thumbs.py` يقرأ المنتجات وصورها الأساسية، يولّد `photo/thumbs/thumb_<CODE>.webp` بحد أقصى 420×420 وجودة 72، ويكتب `photo/thumbs.txt`. المنتجات بلا صورة مصدر (حاليًا 4: `LDR01`, `EVE72-30`, `RX16`, `SB200-48-A`) تُستثنى وتظهر بالصورة البديلة.
 - `window.__hjyImgFallback` يجرّب الروابط التالية عند فشل الصورة ثم يعرض `PLACEHOLDER_IMG`.
 
-### 2.9 الطلب والفاتورة
+### 2.9 العناوين وSEO
+- `updateOGMeta(p)` يضبط `document.title` و`og:*` و`twitter:*` و`meta description` لصفحة المنتج.
+- `resetPageMeta()` يعيد كل ذلك للقيم الافتراضية عند الرئيسية/المتجر/الدفع/المعلومات/الأسئلة/الطلبات وعند بداية عرض المنتج؛ لذلك لا يبقى عنوان المنتج بعد الرجوع.
+- إعداد viewport هو `width=device-width, initial-scale=1.0` (بدون تعطيل التكبير)، وحقول الإدخال الديناميكية تحمل `aria-label`.
+
+### 2.10 الطلب والفاتورة
 - السلة في `state.cart` (localStorage).
 - `buildInvoiceText(details)` يبني نص الفاتورة/الطلب.
 - **لا يوجد سطر دفع** في الفاتورة، ولا `payCurrency` (أُزيل 2026-12-26).
@@ -160,7 +168,7 @@ GitHub
   - `resetGpsLinkUi()` يخفي الحقل ويمسح الرابط عند حذف بيانات العميل أو نجاح الطلب.
 - إرسال الطلب يعتمد على واتساب/النسخ/التخزين المحلي حسب التدفق الحالي في `js/main.js`.
 
-### 2.10 Service Worker (`sw.js`)
+### 2.11 Service Worker (`sw.js`)
 - `VERSION = "hjy-site-v27"`.
 - `STATIC_CACHE` و`PHOTO_CACHE` مشتقان من الإصدار.
 - استراتيجية الطلبات:

@@ -188,6 +188,7 @@ function normalizeProduct(p) {
 }
 function normalizeProducts(arr) { return (arr || []).map(normalizeProduct).filter(p => p.code); }
 function stripBom(s) { if (typeof s !== 'string') return ''; if (s.charCodeAt(0) === 0xFEFF) return s.slice(1); return s; }
+const PREORDER_CAT_NAME = 'توصية مسبقاً';
 function tryParseWithDelimiter(clean, delimiter) {
   try {
     const p = Papa.parse(clean, { header: true, skipEmptyLines: true, delimiter });
@@ -427,7 +428,10 @@ const GH = {
     if (!cfg.repo) return false;
     let ok = true;
     try {
-      const photoList = await this.listFilesRecursive('photo');
+      const photoList = (await this.listFilesRecursive('photo')).filter(p => {
+        const rel = String(p || '').replace(/^\/+/, '');
+        return !rel.startsWith('photo/thumbs/') && rel !== 'photo/thumbs.txt';
+      });
       if (photoList.length) {
         const ok1 = await this.putFile('photo/files.txt', photoList.join('\n') + '\n', 'تحديث فهرس الصور photo/files.txt');
         if (!ok1) ok = false;
@@ -521,6 +525,9 @@ const App = {
   subcatsDirty: false,    // true only when SubcategoriesA/B.csv were actually changed
   soonDates: {},          // lower(code) -> arrival date (YYYY-MM-DD) for "قريباً"
   soonDatesDirty: false,  // true when data/soon_dates.csv was actually changed
+  preorder: {},           // lower(code) -> { code, air, sea, minQty, qtyNote, tiers:[{qty,air,sea}] }
+  preorderOrder: [],      // display order of preorder keys
+  preorderDirty: false,   // true when data/preorder.csv was actually changed
 
   /* ---- durable local drafts (all unpublished edits survive reload / app restart) ---- */
   _pendingPersistKey: 'hjy_pending_v2',
@@ -530,9 +537,11 @@ const App = {
   _catsLoaded: false,      // categories.csv parsed into this.categories at least once
   _subcatsLoaded: false,   // SubcategoriesA/B parsed into this.mainCats at least once
   _soonLoaded: false,      // data/soon_dates.csv loaded at least once
+  _preorderLoaded: false,  // data/preorder.csv loaded at least once
   _catsPromise: null,
   _subcatsPromise: null,
   _soonPromise: null,
+  _preorderPromise: null,
 
   collectPhotosForCode(code, photoField) {
     const paths = [];
@@ -792,6 +801,7 @@ const App = {
         try {
           await this.ensureCategories();
           await this.ensureSoonDates();
+          await this.ensurePreorder();
           await this.ensureSubcategories();
           // re-open the file that had staged edits so the user sees them immediately
           if (this.currentCsv && this.otherCsvDrafts[this.currentCsv]) {
@@ -871,6 +881,10 @@ const App = {
     // keep soon-product arrival dates as a staged draft ONLY when they changed
     if (this.soonDatesDirty) {
       this.otherCsvDrafts['data/soon_dates.csv'] = this.buildSoonDatesCsv();
+    }
+    // keep preorder cards as a staged draft ONLY when they changed
+    if (this.preorderDirty) {
+      this.otherCsvDrafts['data/preorder.csv'] = this.buildPreorderCsv();
     }
   },
   pendingCount() {
@@ -983,10 +997,13 @@ const App = {
     this.currentCsvDirty = false;
     this.categoriesDirty = false;
     this.subcatsDirty = false;
+    this.soonDatesDirty = false;
+    this.preorderDirty = false;
     this._restoredPending = false;
     this.clearPendingLocal();
     this.resetDirty();
     if (this.currentCsv) { try { await this.loadCsv(this.currentCsv); } catch {} }
+    try { this._preorderLoaded = false; await this.loadPreorder(true); this._preorderLoaded = true; } catch {}
     try { CatView.refresh(); } catch {}
     toast('تم تجاهل التعديلات المحلية');
     log('تم تجاهل كل التعديلات المحلية غير المنشورة', true);
@@ -1062,6 +1079,109 @@ const App = {
     if (this.soonDatesDirty) {
       this.otherCsvDrafts['data/soon_dates.csv'] = this.buildSoonDatesCsv();
     }
+  },
+  ensurePreorder() {
+    if (this._preorderLoaded) return Promise.resolve(this.preorder);
+    if (!this._preorderPromise) {
+      this._preorderPromise = this.loadPreorder()
+        .then(() => { this._preorderLoaded = true; this._preorderPromise = null; })
+        .catch(() => { this._preorderPromise = null; });
+    }
+    return this._preorderPromise;
+  },
+  async loadPreorder(preferRemote = false) {
+    let raw = null;
+    if (preferRemote) raw = await GH.getFile('data/preorder.csv');
+    else if (this.otherCsvDrafts && this.otherCsvDrafts['data/preorder.csv']) raw = this.otherCsvDrafts['data/preorder.csv'];
+    if (!raw) raw = await fetchTextRelatively('data/preorder.csv');
+    if (!raw) raw = await GH.getFile('data/preorder.csv');
+    const map = {};
+    const order = [];
+    const clean = stripBom(String(raw || '')).trim();
+    if (clean) {
+      const firstLine = (clean.split(/\r?\n/)[0] || '');
+      const delimiter = (firstLine.match(/;/g) || []).length >= (firstLine.match(/,/g) || []).length ? ';' : ',';
+      let data = [];
+      try { data = (Papa.parse(clean, { header: true, skipEmptyLines: true, delimiter }).data) || []; } catch { data = []; }
+      const num = (v) => {
+        const n = parseFloat(String(v ?? '').replace(/,/g, '.').replace(/[^\d.\-]/g, ''));
+        return Number.isFinite(n) ? n : 0;
+      };
+      for (const row of data) {
+        const r = {};
+        Object.keys(row || {}).forEach(k => { r[String(k).replace(/^\uFEFF/, '').trim().toLowerCase()] = row[k]; });
+        const code = String(r.code || '').trim();
+        const key = code.toLowerCase();
+        if (!code || !key || map[key]) continue;
+        const air = num(r.air ?? r.air_price ?? r.airprice);
+        const sea = num(r.sea ?? r.sea_price ?? r.seaprice);
+        const minQty = Math.max(1, Math.floor(Number(String(r.min_qty ?? r.minqty ?? r.min ?? '1').trim()) || 1));
+        const qtyNote = String(r.qty_note ?? r.qtynote ?? r.note ?? '').trim();
+        const tiers = [];
+        for (const part of String(r.tiers ?? r.tier_prices ?? r.tier ?? '').split('|')) {
+          const seg = String(part || '').split(':');
+          if (seg.length < 3) continue;
+          const qty = Math.max(1, Math.floor(Number(seg[0]) || 0));
+          if (!qty) continue;
+          tiers.push({ qty, air: num(seg[1]), sea: num(seg[2]) });
+        }
+        tiers.sort((a, b) => a.qty - b.qty);
+        map[key] = { code, air, sea, minQty, qtyNote, tiers };
+        order.push(key);
+      }
+    }
+    this.preorder = map;
+    this.preorderOrder = order;
+  },
+  buildPreorderCsv() {
+    const cell = (v) => {
+      const s = String(v ?? '');
+      return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const fmtNum = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100) : '';
+    };
+    const rows = ['CODE;AIR;SEA;MIN_QTY;QTY_NOTE;TIERS'];
+    const map = this.preorder || {};
+    const order = Array.isArray(this.preorderOrder) ? this.preorderOrder.slice() : [];
+    Object.keys(map).forEach(k => { if (!order.includes(k)) order.push(k); });
+    const seen = new Set();
+    for (const rawKey of order) {
+      const key = String(rawKey || '').toLowerCase();
+      const entry = map[key];
+      if (!entry || seen.has(key)) continue;
+      const code = String(entry.code || '').trim();
+      if (!code) continue;
+      const tiersStr = (Array.isArray(entry.tiers) ? entry.tiers : [])
+        .filter(t => t && Number(t.qty) > 0 && (Number(t.air) > 0 || Number(t.sea) > 0))
+        .map(t => `${Math.floor(Number(t.qty))}:${fmtNum(t.air) || 0}:${fmtNum(t.sea) || 0}`)
+        .join('|');
+      rows.push([
+        cell(code),
+        fmtNum(entry.air) || '0',
+        fmtNum(entry.sea) || '0',
+        String(Math.max(1, Math.floor(Number(entry.minQty) || 1))),
+        cell(String(entry.qtyNote || '').trim()),
+        cell(tiersStr),
+      ].join(';'));
+      seen.add(key);
+    }
+    return rows.join('\n') + '\n';
+  },
+  stagePreorderDraft() {
+    if (this.preorderDirty) {
+      this.otherCsvDrafts['data/preorder.csv'] = this.buildPreorderCsv();
+    }
+  },
+  removePreorderForCode(code) {
+    const key = String(code || '').trim().toLowerCase();
+    if (!key || !this.preorder || !this.preorder[key]) return false;
+    delete this.preorder[key];
+    this.preorderOrder = (this.preorderOrder || []).filter(k => k !== key);
+    this.preorderDirty = true;
+    this.otherCsvDrafts['data/preorder.csv'] = this.buildPreorderCsv();
+    return true;
   },
 
   async loadPhotoIndex() {
@@ -1538,7 +1658,7 @@ const App = {
     else if (this.otherCsvDrafts && this.otherCsvDrafts['data/categories.csv']) raw = this.otherCsvDrafts['data/categories.csv'];
     if (!raw) raw = await fetchTextRelatively('data/categories.csv');
     if (!raw) raw = await GH.getFile('data/categories.csv');
-    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً'];
+    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً', PREORDER_CAT_NAME];
     const cleanHeader = (s) => String(s ?? '').replace(/^\uFEFF/, '').trim();
     if (raw) {
       const cleanRaw = stripBom(raw);
@@ -1921,6 +2041,8 @@ const App = {
     // 8) reload categories/subcategories so the admin reflects what was published
     //    (drafts-first: if a file failed it stays as a local draft and is re-applied)
     try {
+      // preorder data must be reloaded after categories (drafts-first if still pending)
+      // and before resetDirty so UI reflects published preorder entries.
       this._catsLoaded = false;
       const catStillPending = !!(this.otherCsvDrafts && this.otherCsvDrafts['data/categories.csv']);
       await this.loadCategories(!catStillPending);
@@ -1932,12 +2054,17 @@ const App = {
       const soonStillPending = !!(this.otherCsvDrafts && this.otherCsvDrafts['data/soon_dates.csv']);
       await this.loadSoonDates(!soonStillPending);
       this._soonLoaded = true;
+      this._preorderLoaded = false;
+      const preorderStillPending = !!(this.otherCsvDrafts && this.otherCsvDrafts['data/preorder.csv']);
+      await this.loadPreorder(!preorderStillPending);
+      this._preorderLoaded = true;
     } catch {}
     this.resetDirty();
     this.currentCsvDirty = false;
     this.categoriesDirty = false;
     this.subcatsDirty = false;
     this.soonDatesDirty = false;
+    this.preorderDirty = false;
     this._restoredPending = false;
     // refresh counts / sidebar after publish
     if (photosChanged) {
@@ -1947,6 +2074,7 @@ const App = {
     ProductData.refresh();
     CsvSidebar.render();
     try { CatView.refresh(); } catch {}
+    try { if ($('preorderModal')?.classList.contains('open')) PreorderManager.render(); } catch {}
     // keep anything that failed saved locally, otherwise clear the durable store
     if (this.pendingCount() > 0) this.persistPendingNow(); else this.clearPendingLocal();
     const hadFails = failD > 0;
@@ -2807,6 +2935,9 @@ const LocalSync = {
       files.push({ path: 'data/hot-price.csv', content: col('رائج').join('\n') + '\n' });
       files.push({ path: 'data/home.txt', content: col('صفحة رئيسية').join('\n') + '\n' });
       files.push({ path: 'data/soon_dates.csv', content: App.buildSoonDatesCsv() });
+      if (App._preorderLoaded || App.preorderDirty) {
+        files.push({ path: 'data/preorder.csv', content: App.buildPreorderCsv() });
+      }
     }
     for (const ph of (pendingPhotos || [])) files.push({ path: ph.path, base64: ph.base64 });
     let n = 0, fail = 0;
@@ -2822,7 +2953,7 @@ const LocalSync = {
 /* ======================= CATEGORIES MANAGER ======================= */
 const Categories = {
   render() {
-    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً'];
+    const fixedNames = ['منتهي كمية', 'رائج', 'صفحة رئيسية', 'غير متوفر', 'قريباً', PREORDER_CAT_NAME];
     // Ensure the fixed category columns exist (by name) without overwriting custom names
     fixedNames.forEach((name, i) => {
       const fi = App.categories.findIndex(c => c.name === name);
@@ -2837,7 +2968,7 @@ const Categories = {
     let thHtml = '<tr>';
     cols.forEach((c, i) => {
       const isFixed = c.fixed;
-      const colTone = isFixed ? (i === 0 ? 'color:#e11d48' : i === 1 ? 'color:#c2410c' : i === 2 ? 'color:#0369a1' : i === 3 ? 'color:#374151' : i === 4 ? 'color:#047857' : 'color:#4338ca') : 'color:#374151';
+      const colTone = isFixed ? (i === 0 ? 'color:#e11d48' : i === 1 ? 'color:#c2410c' : i === 2 ? 'color:#0369a1' : i === 3 ? 'color:#374151' : i === 4 ? 'color:#047857' : i === 5 ? 'color:#7c3aed' : 'color:#4338ca') : 'color:#374151';
       thHtml += `<th style="min-width:150px;padding:12px">
         <div style="display:flex;flex-direction:column;align-items:center;gap:7px">
           ${isFixed ? `<span class="chip chip-solid">ثابت</span>` : `<div style="display:flex;gap:5px"><button onclick="Categories.renameCol(${i})" class="btn btn-sm btn-ghost">تعديل</button><button onclick="Categories.deleteCol(${i})" class="btn btn-sm btn-ghost" style="color:#e11d48">حذف</button></div>`}
@@ -2852,7 +2983,7 @@ const Categories = {
       tbHtml += `<tr>`;
       cols.forEach((c, ci) => {
         const val = c.codes[r] || '';
-        const tone = c.fixed && ci===0 ? '#be123c' : c.fixed && ci===1 ? '#c2410c' : c.fixed && ci===2 ? '#0369a1' : c.fixed && ci===3 ? '#374151' : c.fixed && ci===4 ? '#047857' : '#374151';
+        const tone = c.fixed && ci===0 ? '#be123c' : c.fixed && ci===1 ? '#c2410c' : c.fixed && ci===2 ? '#0369a1' : c.fixed && ci===3 ? '#374151' : c.fixed && ci===4 ? '#047857' : c.fixed && ci===5 ? '#7c3aed' : '#374151';
         tbHtml += `<td><input data-col="${ci}" data-row="${r}" value="${esc(val)}" oninput="Categories.onCellInput(event)" dir="ltr" style="color:${tone}"></td>`;
       });
       tbHtml += `<td></td></tr>`;
@@ -3116,7 +3247,7 @@ const Products = {
     } else if (fixedName) {
       const target = App.categories.find(c => c.name === fixedName);
       if (!target) return;
-      if (replace) App.categories.forEach(col => { if (col.fixed) col.codes = col.codes.filter(c => !codes.includes(c)); });
+      if (replace) App.categories.forEach(col => { if (col.fixed && col.name !== PREORDER_CAT_NAME) col.codes = col.codes.filter(c => !codes.includes(c)); });
       const stockStatuses = ['منتهي كمية', 'غير متوفر', 'قريباً'];
       if (stockStatuses.includes(fixedName)) {
         App.categories.forEach(col => {
@@ -3153,6 +3284,7 @@ const Products = {
       }
       App.categories.forEach(col => { col.codes = col.codes.filter(c => c !== code); });
       App.removeCodeFromAllSubcats(code);
+      App.removePreorderForCode(code);
     });
     App.currentCsvDirty = true;
     App.categoriesDirty = true;
@@ -3409,6 +3541,7 @@ const Products = {
     const colHome = (App.categories.find(c => c.name === 'صفحة رئيسية')?.codes || []);
     const colUnavailable = (App.categories.find(c => c.name === 'غير متوفر')?.codes || []);
     const colSoon = (App.categories.find(c => c.name === 'قريباً')?.codes || []);
+    const colPreorder = (App.categories.find(c => c.name === PREORDER_CAT_NAME)?.codes || []);
     let list = Array.isArray(App.products) ? App.products.slice() : [];
     if (q) list = list.filter(p => String(p.code||'').toLowerCase().includes(q) || String(p.name||'').toLowerCase().includes(q));
     // "غير متوفر" products are always shown at the very bottom of the admin list (display only; CSV order unchanged)
@@ -3444,6 +3577,7 @@ const Products = {
       if (colOut.includes(code)) cats.push('<span class="chip chip-rose">منتهي كمية</span>');
       if (colUnavailable.includes(code)) cats.push('<span class="chip" style="background:#374151;color:#fff">غير متوفر</span>');
       if (colSoon.includes(code)) cats.push('<span class="chip" style="background:#ecfdf5;color:#065f46;border:1px solid rgba(15,157,118,.35)">قريباً</span>');
+      if (colPreorder.includes(code)) cats.push('<span class="chip" style="background:#f5f3ff;color:#5b21b6;border:1px solid rgba(124,58,237,.35)">توصية مسبقاً</span>');
       if (colHot.includes(code)) cats.push('<span class="chip chip-amber">HOT</span>');
       if (colHome.includes(code)) cats.push('<span class="chip chip-sky">رئيسية</span>');
       // Subcategories (main -> sub)
@@ -3922,6 +4056,7 @@ const Products = {
     });
     const codeChanged = prevCode !== code;
     const hasCode = (name) => !!App.categories.find(c => c.name === name)?.codes.includes(prevCode);
+    const desiredPreorder = hasCode(PREORDER_CAT_NAME);
     const catsNeed = codeChanged || desiredOut !== hasCode('منتهي كمية') || desiredHot !== hasCode('رائج') || desiredHome !== hasCode('صفحة رئيسية') || desiredUnavailable !== hasCode('غير متوفر') || desiredSoon !== hasCode('قريباً');
     const curSubs = new Set();
     (App.mainCats || []).forEach((m, mi) => (m.subs || []).forEach((s, si) => { if ((s.codes || []).includes(prevCode)) curSubs.add(`${mi}:${si}`); }));
@@ -3940,7 +4075,19 @@ const Products = {
       if (desiredHome) ensureCat('صفحة رئيسية').codes.push(code);
       if (desiredUnavailable) ensureCat('غير متوفر').codes.push(code);
       if (desiredSoon) ensureCat('قريباً').codes.push(code);
+      if (desiredPreorder) ensureCat(PREORDER_CAT_NAME).codes.push(code);
       App.categoriesDirty = true;
+    }
+
+    // If the product code changed, keep its preorder entry linked to the new code.
+    const oldPKey = prevCode.toLowerCase();
+    const newPKey = code.toLowerCase();
+    if (oldPKey && newPKey && oldPKey !== newPKey && App.preorder && App.preorder[oldPKey]) {
+      App.preorder[newPKey] = { ...App.preorder[oldPKey], code };
+      delete App.preorder[oldPKey];
+      App.preorderOrder = (App.preorderOrder || []).map(k => (k === oldPKey ? newPKey : k));
+      App.preorderDirty = true;
+      App.otherCsvDrafts['data/preorder.csv'] = App.buildPreorderCsv();
     }
 
     // Soon arrival dates -> data/soon_dates.csv (only stored for "قريباً" products)
@@ -4004,6 +4151,7 @@ const Products = {
     // Also remove from all categories + subcategories
     App.categories.forEach(col => { col.codes = col.codes.filter(c => c !== code); });
     App.removeCodeFromAllSubcats(code);
+    App.removePreorderForCode(code);
     App.categoriesDirty = true;
     App.subcatsDirty = true;
     App.currentCsvDirty = true;
@@ -4581,7 +4729,7 @@ const AdminTabs = {
     const t = String(tab || 'products');
     this.setActive(t);
     if (t === 'products') {
-      ['categoriesModal', 'settingsModal', 'sitePagesModal', 'galleryModal', 'shippingModal', 'customerPhotosModal']
+      ['categoriesModal', 'settingsModal', 'sitePagesModal', 'galleryModal', 'shippingModal', 'preorderModal', 'customerPhotosModal']
         .forEach((id) => { const el = $(id); if (el) el.classList.remove('open'); });
       try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
       return;
@@ -4594,6 +4742,275 @@ const AdminTabs = {
   }
 };
 window.AdminTabs = AdminTabs;
+
+/* ======================= PREORDER MANAGER («توصية مسبقاً») ======================= */
+const PreorderManager = {
+  editingKey: '',
+  tiers: [],
+  async open() {
+    const modal = $('preorderModal');
+    if (modal) modal.classList.add('open');
+    try { await App.ensureCategories(); } catch {}
+    try { await App.ensurePreorder(); } catch {}
+    if (!App.globalIndex) { try { await App.buildGlobalIndex(); } catch {} }
+    this.editingKey = '';
+    this.tiers = [];
+    this.render();
+  },
+  close() {
+    const modal = $('preorderModal');
+    if (modal) modal.classList.remove('open');
+    try { if (window.AdminTabs) AdminTabs.setActive('products'); } catch {}
+  },
+  productName(code) {
+    const key = String(code || '').trim().toLowerCase();
+    return App.globalIndex?.get(key)?.name || '';
+  },
+  updateProductHint() {
+    const el = $('preorderProductCode');
+    const hint = $('preorderProductHint');
+    if (!hint) return;
+    const code = String(el?.value || '').trim();
+    const name = this.productName(code);
+    hint.textContent = !code ? 'اكتب كود منتج موجود أو اختره من القائمة.' : name ? `المنتج: ${name}` : 'الكود غير موجود ضمن المنتجات — اختر كوداً صحيحاً.';
+    hint.style.color = !code ? '#64748b' : name ? '#047857' : '#be123c';
+  },
+  setFormFromEntry(key) {
+    const e = App.preorder?.[key];
+    if (!e) return;
+    this.editingKey = key;
+    this.tiers = (Array.isArray(e.tiers) ? e.tiers : []).map(t => ({
+      qty: String(t.qty || ''),
+      air: t.air ? String(t.air) : '',
+      sea: t.sea ? String(t.sea) : '',
+    }));
+    const vals = {
+      preorderProductCode: e.code || '',
+      preorderAir: e.air ? String(e.air) : '',
+      preorderSea: e.sea ? String(e.sea) : '',
+      preorderMinQty: String(e.minQty || 1),
+      preorderQtyNote: e.qtyNote || '',
+    };
+    Object.keys(vals).forEach(id => { const el = $(id); if (el) el.value = vals[id]; });
+    this.render();
+  },
+  newForm() {
+    this.editingKey = '';
+    this.tiers = [];
+    this.render();
+  },
+  updateTier(i, field, val) {
+    if (!this.tiers[i]) return;
+    this.tiers[i][field] = String(val ?? '');
+  },
+  addTier() {
+    this.tiers.push({ qty: '', air: '', sea: '' });
+    this.renderTiers();
+  },
+  removeTier(i) {
+    this.tiers.splice(i, 1);
+    this.renderTiers();
+  },
+  renderTiers() {
+    const box = $('preorderTiersRows');
+    if (!box) return;
+    const list = Array.isArray(this.tiers) ? this.tiers : [];
+    if (!list.length) {
+      box.innerHTML = '<div class="hint" style="margin:0">لا توجد أسعار كميات بعد. مثال: عند شراء قطعتين يصبح سعر الجوي 18$ والبحري 9$.</div>';
+      return;
+    }
+    box.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 36px;gap:8px;font-size:11.5px;font-weight:800;color:#64748b;margin-bottom:4px">
+        <div>الكمية (من)</div><div>سعر الجوي $</div><div>سعر البحري $</div><div></div>
+      </div>` + list.map((t, i) => `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 36px;gap:8px;align-items:center;margin-bottom:6px">
+        <input class="input" type="number" min="1" step="1" inputmode="numeric" placeholder="2" value="${esc(t.qty)}" oninput="PreorderManager.updateTier(${i},'qty',this.value)">
+        <input class="input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="18" value="${esc(t.air)}" oninput="PreorderManager.updateTier(${i},'air',this.value)">
+        <input class="input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="9" value="${esc(t.sea)}" oninput="PreorderManager.updateTier(${i},'sea',this.value)">
+        <button type="button" class="btn btn-sm btn-ghost" onclick="PreorderManager.removeTier(${i})" title="حذف صف" style="padding:8px 10px">×</button>
+      </div>`).join('');
+  },
+  render() {
+    const box = $('preorderBody');
+    if (!box) return;
+    const products = Array.from((App.globalIndex || new Map()).values())
+      .filter(p => p && p.code)
+      .sort((a, b) => String(a.code).localeCompare(String(b.code), 'en'));
+    const options = products.map(p => `<option value="${esc(p.code)}">${esc(p.name || '')}</option>`).join('');
+    const editing = !!this.editingKey;
+    const entry = editing ? App.preorder?.[this.editingKey] : null;
+    const values = entry
+      ? { code: entry.code || '', air: entry.air ? String(entry.air) : '', sea: entry.sea ? String(entry.sea) : '', minQty: String(entry.minQty || 1), qtyNote: entry.qtyNote || '' }
+      : { code: '', air: '', sea: '', minQty: '1', qtyNote: '' };
+    const order = (Array.isArray(App.preorderOrder) ? App.preorderOrder : []).slice();
+    Object.keys(App.preorder || {}).forEach(k => { if (!order.includes(k)) order.push(k); });
+    const entries = order.map(k => ({ key: k, e: App.preorder?.[k] })).filter(x => x.e);
+    const listHtml = entries.length
+      ? entries.map(({ key, e }) => {
+          const name = this.productName(e.code);
+          const tiers = Array.isArray(e.tiers) ? e.tiers : [];
+          const tierTxt = tiers.length
+            ? tiers.map(t => `من ${esc(t.qty)}: جوي ${t.air ? '$' + esc(nf(t.air)) : '—'} / بحري ${t.sea ? '$' + esc(nf(t.sea)) : '—'}`).join(' • ')
+            : '—';
+          return `<div style="border:1px solid rgba(124,58,237,.25);border-radius:14px;padding:12px;background:#faf8ff">
+            <div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
+              <div style="display:grid;gap:4px;min-width:0">
+                <div style="font-weight:900;color:#4c1d95">${esc(e.code)} — ${esc(name || 'منتج')}</div>
+                <div style="font-size:12px;font-weight:800;color:#475569">جوي: $${esc(nf(e.air))}${Number(e.air) > 0 ? '' : ' (غير محدد)'} • بحري: $${esc(nf(e.sea))}${Number(e.sea) > 0 ? '' : ' (غير محدد)'} • أقل كمية: ${esc(String(e.minQty || 1))}</div>
+                ${e.qtyNote ? `<div style="font-size:12px;font-weight:800;color:#334155">ملاحظة الكمية: ${esc(e.qtyNote)}</div>` : ''}
+                <div style="font-size:11.5px;font-weight:800;color:#64748b">جدول الكميات: ${tierTxt}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm btn-ghost" data-code="${esc(e.code)}" onclick="PreorderManager.setFormFromEntry(this.dataset.code.toLowerCase())">تعديل</button>
+                <button type="button" class="btn btn-sm btn-ghost" style="color:#be123c;border-color:#fecdd3" data-code="${esc(e.code)}" onclick="PreorderManager.remove(this.dataset.code)">حذف</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('')
+      : '<div class="hint" style="margin:0;text-align:center;padding:18px">لا توجد بطاقات توصية مسبقاً بعد. أضف أول بطاقة من النموذج أعلاه.</div>';
+    box.innerHTML = `
+      <div style="display:grid;gap:14px">
+        <div class="hint" style="margin:0;line-height:1.8">
+          <b>توصية مسبقاً</b>: بطاقات مستقلة تماماً عن فئات المنتجات العادية (لا ترث منتهي الكمية / غير متوفر / قريباً). تظهر في قسم «توصية مسبقاً» وفي نتائج المتجر/البحث بحدود بنفسجية، والعميل يختار الشحن الجوي أو البحري في صفحة المنتج. الأسعار تُدخل بالدولار وتُعرض بالليرة السورية.
+        </div>
+        <div style="border:1px solid #e2e8f0;border-radius:14px;padding:14px;background:#fff;display:grid;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="font-weight:900;color:#0f172a">${editing ? 'تعديل بطاقة توصية مسبقاً' : 'إضافة بطاقة توصية مسبقاً'}</div>
+            ${editing ? `<button type="button" class="btn btn-sm btn-ghost" onclick="PreorderManager.newForm()">+ بطاقة جديدة</button>` : ''}
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+            <label style="display:grid;gap:5px;font-size:12px;font-weight:800;color:#334155">
+              المنتج (الكود)
+              <input id="preorderProductCode" class="input" list="preorderProductsList" dir="ltr" placeholder="اكتب الكود أو اختر من القائمة" value="${esc(values.code)}" ${editing ? 'readonly' : ''} oninput="PreorderManager.updateProductHint()">
+            </label>
+            <label style="display:grid;gap:5px;font-size:12px;font-weight:800;color:#334155">
+              سعر التوصية المسبقة — شحن جوي من الصين ($)
+              <input id="preorderAir" class="input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="20" value="${esc(values.air)}">
+            </label>
+            <label style="display:grid;gap:5px;font-size:12px;font-weight:800;color:#334155">
+              سعر التوصية المسبقة — شحن بحري من الصين ($)
+              <input id="preorderSea" class="input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="10" value="${esc(values.sea)}">
+            </label>
+            <label style="display:grid;gap:5px;font-size:12px;font-weight:800;color:#334155">
+              أقل كمية
+              <input id="preorderMinQty" class="input" type="number" min="1" step="1" inputmode="numeric" placeholder="1" value="${esc(values.minQty)}">
+            </label>
+          </div>
+          <div id="preorderProductHint" class="hint" style="margin:0">اكتب كود منتج موجود أو اختره من القائمة.</div>
+          <datalist id="preorderProductsList">${options}</datalist>
+          <label style="display:grid;gap:5px;font-size:12px;font-weight:800;color:#334155">
+            ملاحظة الكمية (تظهر تلقائياً مع «أقل كمية: X» على البطاقة والتفاصيل)
+            <input id="preorderQtyNote" class="input" type="text" placeholder="مثال: متوفر بعبوات / مدة التجهيز..." value="${esc(values.qtyNote)}">
+          </label>
+          <div style="border-top:1px dashed #e2e8f0;padding-top:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div style="font-size:12.5px;font-weight:900;color:#4c1d95">جدول أسعار الكميات (لكل خيار شحن)</div>
+              <button type="button" class="btn btn-sm btn-ghost" onclick="PreorderManager.addTier()">+ إضافة كمية</button>
+            </div>
+            <div id="preorderTiersRows"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;border-top:1px solid #f1f5f9;padding-top:10px">
+            ${editing ? `<button type="button" class="btn btn-ghost" onclick="PreorderManager.newForm()">إلغاء التعديل</button>` : ''}
+            <button type="button" class="btn btn-primary" onclick="PreorderManager.save()">${editing ? 'تحديث البطاقة' : 'إضافة البطاقة'}</button>
+          </div>
+        </div>
+        <div style="display:grid;gap:10px">
+          <div style="font-weight:900;color:#0f172a">بطاقات التوصية الحالية (${entries.length})</div>
+          ${listHtml}
+        </div>
+      </div>
+    `;
+    this.renderTiers();
+    this.updateProductHint();
+  },
+  async save() {
+    const codeInput = $('preorderProductCode');
+    const rawCode = String(codeInput?.value || '').trim();
+    if (!rawCode) { toast('اختر منتجاً موجوداً أولاً', false); return; }
+    const found = App.globalIndex?.get(rawCode.toLowerCase());
+    if (!found) { toast('الكود غير موجود ضمن المنتجات — اختر كوداً صحيحاً من القائمة', false); return; }
+    const code = String(found.code || rawCode).trim();
+    const key = code.toLowerCase();
+    if (this.editingKey && this.editingKey !== key) { toast('لا يمكن تغيير المنتج أثناء التعديل — أنشئ بطاقة جديدة', false); return; }
+    const num = (id) => {
+      const v = parseFloat(String($(id)?.value || '').replace(/,/g, '.'));
+      return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0;
+    };
+    const air = num('preorderAir');
+    const sea = num('preorderSea');
+    if (!(air > 0) && !(sea > 0)) { toast('أدخل سعر شحن جوي أو بحري على الأقل', false); return; }
+    const minQty = Math.floor(Number($('preorderMinQty')?.value || '1'));
+    if (!Number.isFinite(minQty) || minQty < 1) { toast('أقل كمية يجب أن تكون 1 أو أكثر', false); return; }
+    const qtyNote = String($('preorderQtyNote')?.value || '').trim();
+    const tiers = [];
+    const seenQty = new Set();
+    for (const t of this.tiers) {
+      const qty = Math.floor(Number(t?.qty));
+      if (!Number.isFinite(qty) || qty < 1) continue;
+      const taRaw = parseFloat(String(t?.air || '').replace(/,/g, '.'));
+      const tsRaw = parseFloat(String(t?.sea || '').replace(/,/g, '.'));
+      const tAir = Number.isFinite(taRaw) && taRaw > 0 ? Math.round(taRaw * 100) / 100 : 0;
+      const tSea = Number.isFinite(tsRaw) && tsRaw > 0 ? Math.round(tsRaw * 100) / 100 : 0;
+      if (!(tAir > 0) && !(tSea > 0)) continue;
+      if (seenQty.has(qty)) { toast(`الكمية ${qty} مكررة في جدول الأسعار`, false); return; }
+      seenQty.add(qty);
+      tiers.push({ qty, air: tAir, sea: tSea });
+    }
+    tiers.sort((a, b) => a.qty - b.qty);
+    const oldKey = this.editingKey || '';
+    if (oldKey && oldKey !== key) {
+      delete App.preorder[oldKey];
+      App.preorderOrder = (App.preorderOrder || []).filter(k => k !== oldKey);
+    }
+    App.preorder = App.preorder || {};
+    App.preorderOrder = App.preorderOrder || [];
+    App.preorder[key] = { code, air, sea, minQty, qtyNote, tiers };
+    if (!App.preorderOrder.includes(key)) App.preorderOrder.push(key);
+    if (!App.categories) App.categories = [];
+    let col = App.categories.find(c => c.name === PREORDER_CAT_NAME);
+    if (!col) { col = { name: PREORDER_CAT_NAME, codes: [], fixed: true }; App.categories.push(col); }
+    col.codes = (col.codes || []).filter(c => {
+      const ck = String(c || '').trim().toLowerCase();
+      return ck !== key && !(oldKey && ck === oldKey);
+    });
+    col.codes.push(code);
+    App.preorderDirty = true;
+    App.categoriesDirty = true;
+    App.otherCsvDrafts['data/preorder.csv'] = App.buildPreorderCsv();
+    App.otherCsvDrafts['data/categories.csv'] = Categories.toCSV();
+    App.markDirty();
+    App.persistPendingNow();
+    this.editingKey = '';
+    this.tiers = [];
+    this.render();
+    try { CatView.refresh(); } catch {}
+    try { Products.renderTable(); } catch {}
+    toast('تم حفظ بطاقة التوصية محلياً — اضغط "نشر التعديلات" لنشرها', true);
+    log(`تم حفظ بطاقة توصية مسبقاً للمنتج ${code} (بانتظار النشر)`, true);
+  },
+  async remove(rawCode) {
+    const key = String(rawCode || '').trim().toLowerCase();
+    const entry = App.preorder?.[key];
+    if (!entry) return;
+    const name = this.productName(entry.code);
+    const ok = await confirmAsync('حذف بطاقة توصية مسبقاً', `هل تريد حذف بطاقة التوصية للمنتج:\n${entry.code} — ${name || ''}\n\nلن يتأثر المنتج الأصلي في فئته العادية.`, 'حذف');
+    if (!ok) return;
+    delete App.preorder[key];
+    App.preorderOrder = (App.preorderOrder || []).filter(k => k !== key);
+    const col = (App.categories || []).find(c => c.name === PREORDER_CAT_NAME);
+    if (col) col.codes = (col.codes || []).filter(c => String(c || '').trim().toLowerCase() !== key);
+    App.preorderDirty = true;
+    App.categoriesDirty = true;
+    App.otherCsvDrafts['data/preorder.csv'] = App.buildPreorderCsv();
+    App.otherCsvDrafts['data/categories.csv'] = Categories.toCSV();
+    App.markDirty();
+    App.persistPendingNow();
+    if (this.editingKey === key) { this.editingKey = ''; this.tiers = []; }
+    this.render();
+    try { CatView.refresh(); } catch {}
+    try { Products.renderTable(); } catch {}
+    toast('تم حذف بطاقة التوصية محلياً — اضغط "نشر التعديلات"', true);
+    log(`تم حذف بطاقة توصية مسبقاً للمنتج ${entry.code} (بانتظار النشر)`, true);
+  },
+};
 
 /* ======================= SHIPPING MANAGER ======================= */
 const ShippingManager = {

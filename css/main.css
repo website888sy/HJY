@@ -31,6 +31,9 @@
         --emerald-bright: #18b98c;
         --emerald-deep: #065f46;
         --emerald-soft: #ecfdf5;
+        --preorder: #7c3aed;
+        --preorder-deep: #5b21b6;
+        --preorder-soft: #f5f3ff;
         --ring: 0 0 0 4px rgba(25, 183, 255, 0.22);
         --radius: 14px;
         --promo: #0aa0ea;
@@ -371,6 +374,18 @@
         border-color: var(--emerald-deep);
         box-shadow: none;
       }
+      .pill.pill-preorder {
+        background: var(--preorder-soft);
+        color: var(--preorder-deep);
+        border-color: rgba(124, 58, 237, 0.5);
+        box-shadow: none;
+      }
+      .pill.pill-preorder[aria-pressed="true"] {
+        background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
+        color: #fff;
+        border-color: var(--preorder-deep);
+        box-shadow: none;
+      }
       .pill.pill-top-page {
         background: #fff;
         color: var(--primary-3);
@@ -636,6 +651,158 @@
         font-weight: 900;
         line-height: 1.8;
       }
+      /* «توصية مسبقاً»: بطاقات مستقلة بحدود بنفسجية */
+      .card.is-preorder {
+        border: 2px solid var(--preorder);
+        background: linear-gradient(180deg, #ffffff 0%, #faf7ff 100%);
+        box-shadow: none;
+      }
+      .card .preorder-badge {
+        position: absolute;
+        inset-inline-end: 10px;
+        inset-block-start: 10px;
+        z-index: 2;
+        font-weight: 900;
+        font-size: 12px;
+        color: var(--preorder-deep);
+        background: var(--preorder-soft);
+        border: 1px solid rgba(124, 58, 237, 0.6);
+        border-radius: 999px;
+        padding: 6px 10px;
+      }
+      .preorder-notice {
+        background: rgba(124, 58, 237, 0.07);
+        border: 1px solid rgba(124, 58, 237, 0.35);
+        border-radius: 12px;
+        padding: 10px 12px;
+        color: var(--preorder-deep);
+        font-size: 13.5px;
+        font-weight: 900;
+        line-height: 1.8;
+        white-space: pre-wrap;
+      }
+      .preorder-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        font-size: 11.5px;
+        font-weight: 900;
+        color: var(--preorder-deep);
+      }
+      .preorder-min,
+      .preorder-qty-note {
+        display: inline-flex;
+        align-items: center;
+        width: fit-content;
+        background: var(--preorder-soft);
+        border: 1px dashed rgba(124, 58, 237, 0.45);
+        border-radius: 10px;
+        padding: 5px 8px;
+        line-height: 1.5;
+      }
+      .preorder-qty-note {
+        background: #fff;
+        color: var(--text);
+        border-style: solid;
+        border-color: rgba(10, 36, 48, 0.16);
+      }
+      .preorder-purchase {
+        display: grid;
+        gap: 10px;
+        width: 100%;
+        padding: 12px;
+        border: 1px solid rgba(124, 58, 237, 0.35);
+        border-radius: 14px;
+        background: rgba(245, 243, 255, 0.7);
+      }
+      .preorder-shipping-options {
+        display: grid;
+        gap: 8px;
+      }
+      .preorder-ship-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border: 1px solid rgba(124, 58, 237, 0.35);
+        border-radius: 12px;
+        background: #fff;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 900;
+      }
+      .preorder-ship-option:has(input:checked) {
+        border-color: var(--preorder);
+        background: var(--preorder-soft);
+        box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.14);
+      }
+      .preorder-ship-name { flex: 1; }
+      .preorder-ship-option strong {
+        color: var(--preorder-deep);
+        direction: ltr;
+        unicode-bidi: plaintext;
+        white-space: nowrap;
+      }
+      .preorder-qty-label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: 900;
+      }
+      .preorder-qty-label input {
+        width: 110px;
+        padding: 9px 10px;
+        border: 1px solid rgba(124, 58, 237, 0.4);
+        border-radius: 10px;
+        font-weight: 900;
+        text-align: center;
+      }
+      .preorder-price-hint {
+        font-size: 12.5px;
+        font-weight: 900;
+        color: var(--preorder-deep);
+      }
+      .preorder-tiers {
+        display: grid;
+        gap: 5px;
+        border-top: 1px dashed rgba(124, 58, 237, 0.35);
+        padding-top: 9px;
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .preorder-tiers-title { color: var(--preorder-deep); font-weight: 900; }
+      .preorder-tier-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+        background: #fff;
+        border: 1px solid rgba(124, 58, 237, 0.2);
+        border-radius: 9px;
+        padding: 6px 9px;
+      }
+      .grid[data-view="default"] .preorder-badge {
+        font-size: 9.5px;
+        padding: 4px 7px;
+        inset-inline-end: 6px;
+        inset-block-start: 6px;
+      }
+      .grid[data-view="default"] .preorder-meta {
+        font-size: 10px;
+        gap: 4px;
+      }
+      .grid[data-view="default"] .preorder-min,
+      .grid[data-view="default"] .preorder-qty-note {
+        padding: 3px 6px;
+        border-radius: 8px;
+      }
+      .cart-item.is-preorder {
+        border-color: rgba(124, 58, 237, 0.45);
+        background: rgba(245, 243, 255, 0.55);
+      }
       .card .hot-badge {
         position: absolute;
         inset-inline-end: 10px;
@@ -806,11 +973,18 @@
         height: 100%;
         min-height: 0;
       }
-      .grid:not([data-view="list"]) .card .card-body .actions {
+      .grid:not([data-view="list"]) .card .card-body .prices {
         margin-top: auto;
+      }
+      .grid:not([data-view="list"]) .card .card-body .actions {
+        margin-top: 2px;
       }
       .grid:not([data-view="list"]) .card .name {
         min-height: 2.7em;
+        display: block;
+        -webkit-line-clamp: unset;
+        -webkit-box-orient: initial;
+        overflow: visible;
       }
       .name {
         font-weight: 900;
@@ -1032,6 +1206,10 @@
       }
       .card.is-unavailable {
         border: 2px solid var(--unavailable-dark);
+        box-shadow: none;
+      }
+      .card.is-preorder {
+        border: 2px solid var(--preorder);
         box-shadow: none;
       }
       .field-row {
@@ -1658,10 +1836,12 @@
         font-size: 11.5px;
         line-height: 1.3;
         min-height: 2.6em;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
+        display: block;
+        -webkit-line-clamp: unset;
+        -webkit-box-orient: initial;
+        overflow: visible;
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
       .grid[data-view="default"] .prices {
         gap: 6px;

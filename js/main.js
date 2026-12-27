@@ -56,6 +56,9 @@ function debounce(fn, ms) {
         ],
       };
       const UNAVAILABLE_ABOUT_TEXT = "منتج غير متوفر : يعني أنه لن يتوفر بالمستقبل القريب ومنتهية كمية بشكل نهائي حتى إشعار آخر";
+      const PREORDER_CATEGORY_NAME = "توصية مسبقاً";
+      const PREORDER_ABOUT_TEXT =
+        "سعر منتج هذا فقط للتوصية مسبقاً بدفع سعر كاملاً مسبقاً وانتظار وصول بضاعة\nشحن جوي يأخذ بين 20-30 يوم عادة , شحن بحري 55-65 يوم عادة , يرجى مراجعة قسم تفاصيل توصية مسبقاً";
       const PLACEHOLDER_IMG =
         "data:image/svg+xml;charset=utf-8," +
         encodeURIComponent(
@@ -213,6 +216,8 @@ function debounce(fn, ms) {
         unavailableSet: new Set(),
         soonSet: new Set(),
         soonDates: new Map(),
+        preorderSet: new Set(),
+        preorderMap: new Map(),
         favorites: new Set(),
         category: "HOME",
         query: "",
@@ -1759,7 +1764,55 @@ function debounce(fn, ms) {
         }
         return best;
       }
+      function preorderMinQty(product) {
+        return Math.max(1, Math.floor(Number(product?.preorder?.minQty) || 1));
+      }
+      function preorderMethodLabel(method) {
+        return method === "air" ? "شحن جوي" : "شحن بحري";
+      }
+      function preorderTierPrice(product, qty, method) {
+        const info = product?.preorder;
+        if (!info) return 0;
+        const base = method === "air" ? Number(info.air) || 0 : Number(info.sea) || 0;
+        const q = Math.max(1, Number(qty) || 1);
+        let price = base;
+        let bestQty = 0;
+        for (const t of Array.isArray(info.tiers) ? info.tiers : []) {
+          const tq = Number(t?.qty) || 0;
+          if (tq <= 0 || q < tq) continue;
+          const v = method === "air" ? Number(t.air) : Number(t.sea);
+          if (!Number.isFinite(v) || v <= 0) continue;
+          if (tq >= bestQty) {
+            bestQty = tq;
+            price = v;
+          }
+        }
+        return price || base;
+      }
+      function preorderPriceRange(product) {
+        const info = product?.preorder;
+        if (!info) return { low: 0, high: 0, hasRange: false, text: sypText(0) };
+        const air = Number(info.air) || 0;
+        const sea = Number(info.sea) || 0;
+        const bases = [air, sea].filter((v) => v > 0);
+        const high = air > 0 ? air : Math.max(0, ...bases);
+        let low = high;
+        for (const v of bases) if (v > 0 && v < low) low = v;
+        for (const t of Array.isArray(info.tiers) ? info.tiers : []) {
+          for (const v of [Number(t?.air) || 0, Number(t?.sea) || 0]) {
+            if (v > 0 && v < low) low = v;
+          }
+        }
+        if (!(low > 0)) low = high;
+        const hasRange = high > 0 && low < high - 0.0001;
+        return { low, high, hasRange, text: hasRange ? sypRangeText(low, high) : sypText(high) };
+      }
       function unitPriceForQty(product, qty) {
+        if (product?.isPreorder) {
+          const method = product.selectedShipping === "air" ? "air" : "sea";
+          const unit = preorderTierPrice(product, qty, method);
+          return { unit: Number(unit) || 0, applied: null };
+        }
         const base = Number(product?.price) || 0;
         const rules = Array.isArray(product?.disRules) ? product.disRules : [];
         const best = pickRuleForQty(rules, qty);
@@ -1769,6 +1822,7 @@ function debounce(fn, ms) {
         return { unit: base, applied: null };
       }
       function productPriceInfo(product) {
+        if (product?.isPreorder) return preorderPriceRange(product);
         const base = Number(product?.price) || 0;
         const rules = Array.isArray(product?.disRules) ? product.disRules : [];
         const high = Number(unitPriceForQty(product, 1).unit) || base;
@@ -2271,13 +2325,21 @@ function debounce(fn, ms) {
         } catch {}
       }
       function cartKey(p) {
-        return normalizeCodeKey(p?.code);
+        const base = normalizeCodeKey(p?.code);
+        if (p?.isPreorder) return `${base}|${p.selectedShipping === "air" ? "air" : "sea"}`;
+        return base;
+      }
+      function getCartItem(key) {
+        const k = String(key ?? "");
+        if (state.cart.has(k)) return state.cart.get(k);
+        return state.cart.get(normalizeCodeKey(k));
       }
       function saveCart() {
         try {
           const payload = Array.from(state.cart.values()).map((it) => ({
             code: it.product.code,
             qty: it.qty,
+            preorderShipping: it.product?.isPreorder ? it.product.selectedShipping || "sea" : "",
           }));
           localStorage.setItem("hjy_cart_v1", JSON.stringify(payload));
         } catch {}
@@ -2291,10 +2353,21 @@ function debounce(fn, ms) {
           state.cart.clear();
           for (const row of parsed) {
             const code = String(row?.code ?? "").trim();
-            const qty = Math.max(1, Math.min(999, Number(row?.qty) || 1));
-            const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
+            let p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
             if (!p) continue;
-            if (p.isOut || p.isUnavailable || p.isSoon) continue;
+            if (p.isPreorder) {
+              const method = row?.preorderShipping === "air" ? "air" : row?.preorderShipping === "sea" ? "sea" : "";
+              if (!method) continue;
+              p = {
+                ...p,
+                selectedShipping: method,
+                price: method === "air" ? Number(p.preorder?.air) || 0 : Number(p.preorder?.sea) || 0,
+              };
+            } else if (p.isOut || p.isUnavailable || p.isSoon) {
+              continue;
+            }
+            const min = p.isPreorder ? preorderMinQty(p) : 1;
+            const qty = Math.max(min, Math.min(999, Number(row?.qty) || 1));
             state.cart.set(cartKey(p), { product: p, qty });
           }
         } catch {}
@@ -2417,7 +2490,7 @@ function debounce(fn, ms) {
       }
       function addToCart(code) {
         const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
-        if (!p || p.isOut || p.isUnavailable || p.isSoon) return;
+        if (!p || p.isPreorder || p.isOut || p.isUnavailable || p.isSoon) return;
         const k = cartKey(p);
         const it = state.cart.get(k);
         const nextQty = it ? Math.max(1, Math.min(999, Number(it.qty) + 1)) : 1;
@@ -2427,17 +2500,55 @@ function debounce(fn, ms) {
         animateCartToggle();
         showToast("تم اضافة الطلب", 1700);
       }
-      function setCartQty(code, qty) {
-        const k = normalizeCodeKey(code);
+      function addPreorderToCart(code, method, qty) {
+        const p = state.allProducts.find((x) => x.isPreorder && normalizeCodeKey(x.code) === normalizeCodeKey(code));
+        if (!p) return false;
+        const ship = method === "air" ? "air" : method === "sea" ? "sea" : "";
+        if (!ship) {
+          showToast("اختر طريقة الشحن أولاً", 1800);
+          return false;
+        }
+        const min = preorderMinQty(p);
+        const qtyNum = Math.floor(Number(qty));
+        if (!Number.isFinite(qtyNum) || qtyNum < min) {
+          showToast(`أقل كمية لهذا المنتج هي ${min}`, 2000);
+          return false;
+        }
+        const q = Math.min(999, qtyNum);
+        const variant = {
+          ...p,
+          selectedShipping: ship,
+          price: ship === "air" ? Number(p.preorder?.air) || 0 : Number(p.preorder?.sea) || 0,
+        };
+        const k = cartKey(variant);
         const it = state.cart.get(k);
+        const nextQty = it ? Math.min(999, Math.max(min, Number(it.qty) + q)) : q;
+        state.cart.set(k, { product: variant, qty: nextQty });
+        saveCart();
+        renderCart();
+        animateCartToggle();
+        showToast("تم اضافة الطلب", 1700);
+        return true;
+      }
+      function setCartQty(code, qty) {
+        const k = String(code ?? "");
+        const it = getCartItem(k);
         if (!it) return;
-        const q = Math.max(1, Math.min(999, Number(qty) || 1));
-        state.cart.set(k, { product: it.product, qty: q });
+        const realKey = state.cart.has(k) ? k : normalizeCodeKey(k);
+        const p = it.product;
+        const min = p?.isPreorder ? preorderMinQty(p) : 1;
+        const requested = Number(qty);
+        const raw = Number.isFinite(requested) ? Math.floor(requested) : min;
+        if (raw < min) showToast(`أقل كمية لهذا المنتج هي ${min}`, 1800);
+        const q = Math.max(min, Math.min(999, raw));
+        state.cart.set(realKey, { product: p, qty: q });
         saveCart();
         renderCart();
       }
       function removeFromCart(code) {
-        state.cart.delete(normalizeCodeKey(code));
+        const k = String(code ?? "");
+        if (state.cart.has(k)) state.cart.delete(k);
+        else state.cart.delete(normalizeCodeKey(k));
         saveCart();
         renderCart();
       }
@@ -2478,17 +2589,22 @@ function debounce(fn, ms) {
                  <div>قبل: ${escapeHtml(formatSypAmount(toSyp(baseUnit) * qty))} — بعد: ${escapeHtml(formatSypAmount(toSyp(unit) * qty))}</div>
                </div>`
             : "";
-          const cand = buildPhotoCandidates(p.code, Array.isArray(p.photoList) ? p.photoList : []);
+          const ck = cartKey(p);
+          const displayCode = p.displayCode || p.code;
+          const codeLine = p.isPreorder ? `${displayCode} — ${preorderMethodLabel(p.selectedShipping)}` : displayCode;
+          const photoCode = p.isPreorder ? p.preorderParentCode || p.code : p.code;
+          const minQty = p.isPreorder ? preorderMinQty(p) : 1;
+          const cand = buildPhotoCandidates(photoCode, Array.isArray(p.photoList) ? p.photoList : []);
           const src = cand[0] || PLACEHOLDER_IMG;
           html += `
-            <div class="cart-item">
+            <div class="cart-item${p.isPreorder ? " is-preorder" : ""}">
               <div class="cart-row">
                 <div class="cart-thumb">
                   <img
                     src="${escapeHtmlAttr(src)}"
                     data-src-list="${escapeHtmlAttr(JSON.stringify(cand))}"
                     data-src-idx="0"
-                    alt="${escapeHtmlAttr(p.code)}"
+                    alt="${escapeHtmlAttr(displayCode)}"
                     loading="lazy"
                     decoding="async"
                     referrerpolicy="no-referrer"
@@ -2497,17 +2613,17 @@ function debounce(fn, ms) {
                 </div>
                 <div class="cart-info">
                   <div class="cart-info-top">
-                    <div class="cart-code">${escapeHtml(p.code)}</div>
-                    <button class="cart-remove" type="button" data-remove="${escapeHtmlAttr(p.code)}">حذف</button>
+                    <div class="cart-code">${escapeHtml(codeLine)}</div>
+                    <button class="cart-remove" type="button" data-remove="${escapeHtmlAttr(ck)}">حذف</button>
                   </div>
                   <p class="cart-name">${escapeHtml(p.name)}</p>
                   <p class="cart-about">${escapeHtml(p.about1)}</p>
                   ${priceNote}
                   <div class="cart-table">
                     <div class="qty-controls">
-                      <button type="button" data-dec="${escapeHtmlAttr(p.code)}">-</button>
-                      <input inputmode="numeric" pattern="[0-9]*" aria-label="الكمية" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
-                      <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
+                      <button type="button" data-dec="${escapeHtmlAttr(ck)}">-</button>
+                      <input inputmode="numeric" pattern="[0-9]*" aria-label="الكمية" min="${minQty}" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(ck)}" />
+                      <button type="button" data-inc="${escapeHtmlAttr(ck)}">+</button>
                     </div>
                     <div class="cart-unit-price">${escapeHtml(sypText(unit))}/قطعة</div>
                     <div class="cart-line-total">${escapeHtml(formatSypAmount(toSyp(unit) * qty))}</div>
@@ -2569,17 +2685,22 @@ function debounce(fn, ms) {
           else if (disNote) disLines.push(disNote);
           if (unit !== base && base > 0) disLines.push(`${formatSypAmount(toSyp(unit) * qty)} بدل ${formatSypAmount(toSyp(base) * qty)}`);
           const disText = disLines.filter((x) => String(x ?? "").trim().length > 0).join("\n");
-          const cand = buildPhotoCandidates(p.code, Array.isArray(p.photoList) ? p.photoList : []);
+          const ck = cartKey(p);
+          const displayCode = p.displayCode || p.code;
+          const codeLine = p.isPreorder ? `${displayCode} — ${preorderMethodLabel(p.selectedShipping)}` : displayCode;
+          const photoCode = p.isPreorder ? p.preorderParentCode || p.code : p.code;
+          const minQty = p.isPreorder ? preorderMinQty(p) : 1;
+          const cand = buildPhotoCandidates(photoCode, Array.isArray(p.photoList) ? p.photoList : []);
           const src = cand[0] || PLACEHOLDER_IMG;
           html += `
-            <div class="cart-item">
+            <div class="cart-item${p.isPreorder ? " is-preorder" : ""}">
               <div class="cart-row">
                 <div class="cart-thumb">
                   <img
                     src="${escapeHtmlAttr(src)}"
                     data-src-list="${escapeHtmlAttr(JSON.stringify(cand))}"
                     data-src-idx="0"
-                    alt="${escapeHtmlAttr(p.code)}"
+                    alt="${escapeHtmlAttr(displayCode)}"
                     data-zoom="1"
                     loading="lazy"
                     decoding="async"
@@ -2589,15 +2710,15 @@ function debounce(fn, ms) {
                 </div>
                 <div class="cart-info">
                   <div class="cart-info-top">
-                    <div class="cart-code">${escapeHtml(p.code)}</div>
-                    <button class="cart-remove" type="button" data-remove="${escapeHtmlAttr(p.code)}">حذف</button>
+                    <div class="cart-code">${escapeHtml(codeLine)}</div>
+                    <button class="cart-remove" type="button" data-remove="${escapeHtmlAttr(ck)}">حذف</button>
                   </div>
                   <p class="cart-name">${escapeHtml(p.name)}</p>
                   <div class="cart-table">
                     <div class="qty-controls">
-                      <button type="button" data-dec="${escapeHtmlAttr(p.code)}">-</button>
-                      <input inputmode="numeric" pattern="[0-9]*" aria-label="الكمية" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(p.code)}" />
-                      <button type="button" data-inc="${escapeHtmlAttr(p.code)}">+</button>
+                      <button type="button" data-dec="${escapeHtmlAttr(ck)}">-</button>
+                      <input inputmode="numeric" pattern="[0-9]*" aria-label="الكمية" min="${minQty}" value="${escapeHtmlAttr(String(qty))}" data-qty="${escapeHtmlAttr(ck)}" />
+                      <button type="button" data-inc="${escapeHtmlAttr(ck)}">+</button>
                     </div>
                     <div class="cart-unit-price">
                       <div>${escapeHtml(sypText(unit))}/قطعة</div>
@@ -2715,12 +2836,13 @@ function debounce(fn, ms) {
         
         const buildPill = (cat, label) => {
           const on = c === cat;
-          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : cat === "SOON" ? " pill-soon" : "";
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : cat === "SOON" ? " pill-soon" : cat === "PREORDER" ? " pill-preorder" : "";
           return `<button class="pill${tone}" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
         // 1. Build Top Pillbar (with truncation)
         let topHtml = "";
+        topHtml += buildPill("PREORDER", PREORDER_CATEGORY_NAME);
         topHtml += buildPill("HOT", "عروض مغرية");
         topHtml += buildPill("OUT", "منتهي كمية");
         topHtml += buildPill("SOON", "قريباً");
@@ -2753,10 +2875,11 @@ function debounce(fn, ms) {
         const buildSidebarPill = (cat, label) => {
           if (searchTerm && !label.toLowerCase().includes(searchTerm)) return '';
           const on = c === cat;
-          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : cat === "SOON" ? " pill-soon" : "";
+          const tone = cat === "HOT" ? " pill-hot" : cat === "OUT" ? " pill-out" : cat === "FAVORITES" ? " pill-fav" : cat === "SOON" ? " pill-soon" : cat === "PREORDER" ? " pill-preorder" : "";
           return `<button class="pill${tone}" style="width: 100%; text-align: right; border-radius: 8px; padding: 12px; margin-bottom: 5px;" type="button" data-category="${escapeHtmlAttr(cat)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>`;
         };
 
+        sidebarHtml += buildSidebarPill("PREORDER", PREORDER_CATEGORY_NAME);
         sidebarHtml += buildSidebarPill("HOT", "عروض مغرية");
         sidebarHtml += buildSidebarPill("OUT", "منتهي كمية");
         sidebarHtml += buildSidebarPill("SOON", "قريباً");
@@ -2849,7 +2972,7 @@ function debounce(fn, ms) {
       }
       function productStatusRank(p) {
         if (!p) return 1;
-        if (p.isSoon) return 0;
+        // «قريباً» يُعرض ترتيباً طبيعياً مثل المنتجات المتوفرة (لا يُقدَّم على غيره).
         if (p.isUnavailable) return 3;
         if (p.isOut) return 2;
         return 1;
@@ -2867,6 +2990,7 @@ function debounce(fn, ms) {
         // ونبحث في كل المنتجات. تصفية الأقسام تُطبّق فقط عند غياب البحث.
         if (!hasQuery) {
           if (state.category === "FAVORITES") list = list.filter((p) => isFavorite(p.code));
+          if (state.category === "PREORDER") list = list.filter((p) => p.isPreorder);
           if (state.category === "HOT") list = list.filter((p) => isHotCode(p.code));
           if (state.category === "OUT") list = list.filter((p) => p.isOut);
           if (state.category === "SOON") list = list.filter((p) => p.isSoon);
@@ -2924,26 +3048,36 @@ function debounce(fn, ms) {
             list = [...list].sort((a, b) => String(a.arrivalDate || "9999-12-31").localeCompare(String(b.arrivalDate || "9999-12-31")));
           }
         }
-        // Sort status buckets: قريباً first, then available, then منتهي كمية, then غير متوفر at the very end.
+        // Sort status buckets: available/soon naturally, then منتهي كمية, then غير متوفر at the very end.
         list = sortProductsByStatus(list);
         
         state.filteredProducts = list;
         render();
       }
       function productActionButton(p, addLabel = "إضافة") {
+        if (p?.isPreorder) return `<button class="btn btn-primary" type="button" data-product="${escapeHtmlAttr(p.code)}">اختر الشحن</button>`;
         if (p?.isUnavailable) return `<button class="btn btn-muted" type="button" disabled>غير متوفر</button>`;
         if (p?.isSoon) return `<button class="btn btn-muted" type="button" disabled>قريباً</button>`;
         if (p?.isOut) return `<button class="btn btn-muted" type="button" disabled>منتهي الكمية</button>`;
         return `<button class="btn btn-primary" type="button" data-add="${escapeHtmlAttr(p.code)}">${addLabel}</button>`;
       }
+      function preorderQtyMetaHtml(product) {
+        const min = preorderMinQty(product);
+        const note = String(product?.preorder?.qtyNote ?? "").trim();
+        return `<div class="preorder-meta">
+          <span class="preorder-min">أقل كمية: ${escapeHtml(String(min))}</span>
+          ${note ? `<span class="preorder-qty-note">${escapeHtml(note)}</span>` : ""}
+        </div>`;
+      }
       function renderCard(p, eager = false) {
         const view = state.viewMode;
         const favOn = isFavorite(p.code);
         const isHot = isHotCode(p.code);
-        const showHotBadge = isHot && !p.isUnavailable && !p.isSoon && !p.isOut;
+        const showHotBadge = isHot && !p.isUnavailable && !p.isSoon && !p.isOut && !p.isPreorder;
         const priceInfo = productPriceInfo(p);
+        const photoCode = p.isPreorder ? p.preorderParentCode || p.code : p.code;
         
-        const allCodes = [p.code];
+        const allCodes = [photoCode];
         if (Array.isArray(p.photoList)) {
           for (const ex of p.photoList) {
             if (ex && typeof ex === "string") allCodes.push(ex.trim());
@@ -2954,18 +3088,19 @@ function debounce(fn, ms) {
         const src = cand[0] || PLACEHOLDER_IMG;
         
         const isDefaultView = view === "default";
-        const disText = isDefaultView ? disShortForProduct(p) : disTextForProduct(p);
+        const disText = p.isPreorder ? "" : isDefaultView ? disShortForProduct(p) : disTextForProduct(p);
         const showDis = (view === "grid" || view === "list" || isDefaultView) && disText;
         const showCode = view === "grid" || view === "list";
         const showAbout1 = view === "grid" || view === "list" || view === "compact";
         const btn = productActionButton(p, "إضافة");
         return `
-          <article class="card${showHotBadge ? " is-hot" : ""}${p.isSoon ? " is-soon" : ""}${p.isOut ? " is-out" : ""}${p.isUnavailable ? " is-unavailable" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-hot="${showHotBadge ? "true" : "false"}" data-out="${p.isOut ? "true" : "false"}" data-soon="${p.isSoon ? "true" : "false"}" data-unavailable="${p.isUnavailable ? "true" : "false"}">
+          <article class="card${showHotBadge ? " is-hot" : ""}${p.isSoon ? " is-soon" : ""}${p.isOut ? " is-out" : ""}${p.isUnavailable ? " is-unavailable" : ""}${p.isPreorder ? " is-preorder" : ""}" data-code="${escapeHtmlAttr(p.code)}" data-hot="${showHotBadge ? "true" : "false"}" data-out="${p.isOut ? "true" : "false"}" data-soon="${p.isSoon ? "true" : "false"}" data-unavailable="${p.isUnavailable ? "true" : "false"}" data-preorder="${p.isPreorder ? "true" : "false"}">
             <button class="fav-btn" type="button" data-fav="${escapeHtmlAttr(p.code)}" aria-pressed="${favOn ? "true" : "false"}" aria-label="المفضلة">${
           favOn ? "♥" : "♡"
         }</button>
             ${showHotBadge ? `<div class="hot-badge">مميز</div>` : ""}
             ${p.isSoon ? `<div class="soon-badge">قريباً</div>` : ""}
+            ${p.isPreorder ? `<div class="preorder-badge">${escapeHtml(PREORDER_CATEGORY_NAME)}</div>` : ""}
             <div class="thumb">
               <img
                 src="${escapeHtmlAttr(src)}"
@@ -2984,12 +3119,13 @@ function debounce(fn, ms) {
             <div class="card-body">
               <p class="name">${escapeHtml(p.name)}</p>
               ${p.isSoon && p.arrivalDate ? `<div class="soon-date">يتوفر بتاريخ ${escapeHtml(p.arrivalDate)}</div>` : ""}
-              ${showCode ? `<div class="code">${escapeHtml(p.code)}</div>` : ""}
+              ${p.isPreorder ? preorderQtyMetaHtml(p) : ""}
+              ${showCode ? `<div class="code">${escapeHtml(p.displayCode || p.code)}</div>` : ""}
               ${showAbout1 ? `<p class="desc">${escapeHtml(p.about1)}</p>` : ""}
               ${showDis ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
                 <span class="price-now">${escapeHtml(priceInfo.text)}</span>
-                ${priceInfo.hasRange ? "" : `<span class="price-old">${escapeHtml(sypText(marketingOldPrice(p.price)))}</span>`}
+                ${priceInfo.hasRange || p.isPreorder ? "" : `<span class="price-old">${escapeHtml(sypText(marketingOldPrice(p.price)))}</span>`}
               </div>
               <div class="actions">
                 <button class="btn btn-ghost" type="button" data-product="${escapeHtmlAttr(p.code)}" style="flex:1">تفاصيل</button>
@@ -3138,7 +3274,8 @@ function debounce(fn, ms) {
           const base = "https://website888sy.github.io/HJY";
           const title = p && p.name ? `${p.name} - HJY.co` : "HJY.co - متجر إلكترونيات ولوازم الطاقة";
           const desc = p && p.about1 ? String(p.about1).slice(0, 160) : "متجر إلكترونيات، بطاريات، انفرترات ولوازم الطاقة في سوريا";
-          const cands = p ? buildPhotoCandidates(p.code, Array.isArray(p.photoList) ? p.photoList : []) : [];
+          const photoCode = p && p.isPreorder ? p.preorderParentCode || p.code : p?.code;
+          const cands = p ? buildPhotoCandidates(photoCode, Array.isArray(p.photoList) ? p.photoList : []) : [];
           const img = cands && cands[0] ? cands[0] : "logo.webp";
           const fullImg = img.indexOf("http") === 0 ? img : `${base}/${img.replace(/^\//, "")}`;
           const url = p ? `${base}/#product=${encodeURIComponent(p.code)}` : `${base}/`;
@@ -3172,6 +3309,72 @@ function debounce(fn, ms) {
           document.title = title;
         } catch {}
       }
+      function preorderTiersHtml(p) {
+        const info = p?.preorder;
+        const tiers = Array.isArray(info?.tiers) ? info.tiers : [];
+        if (!tiers.length) return "";
+        const rows = tiers
+          .map(
+            (t) =>
+              `<div class="preorder-tier-row"><span>من ${escapeHtml(String(t.qty))} قطع</span><span>جوي: ${escapeHtml(
+                sypText(t.air || info.air)
+              )}</span><span>بحري: ${escapeHtml(sypText(t.sea || info.sea))}</span></div>`
+          )
+          .join("");
+        return `<div class="preorder-tiers"><div class="preorder-tiers-title">أسعار الكميات:</div>${rows}</div>`;
+      }
+      function preorderPurchaseHtml(p) {
+        const info = p.preorder || {};
+        const min = preorderMinQty(p);
+        const air = preorderTierPrice(p, min, "air");
+        const sea = preorderTierPrice(p, min, "sea");
+        return `<div class="preorder-purchase">
+          ${preorderQtyMetaHtml(p)}
+          <div class="preorder-shipping-options" role="radiogroup" aria-label="طريقة الشحن">
+            <label class="preorder-ship-option">
+              <input type="radio" name="preorderShipping" value="air" />
+              <span class="preorder-ship-name">شحن جوي من الصين</span>
+              <strong data-preorder-price="air">${escapeHtml(sypText(air))}</strong>
+            </label>
+            <label class="preorder-ship-option">
+              <input type="radio" name="preorderShipping" value="sea" />
+              <span class="preorder-ship-name">شحن بحري من الصين</span>
+              <strong data-preorder-price="sea">${escapeHtml(sypText(sea))}</strong>
+            </label>
+          </div>
+          <label class="preorder-qty-label">الكمية
+            <input id="preorderQtyInput" type="number" inputmode="numeric" min="${min}" step="1" value="${min}" aria-label="الكمية" />
+          </label>
+          <div id="preorderPriceHint" class="preorder-price-hint">اختر طريقة الشحن لعرض السعر.</div>
+          ${preorderTiersHtml(p)}
+          <button class="btn btn-primary" type="button" data-add-preorder="${escapeHtmlAttr(p.code)}">إضافة إلى السلة</button>
+        </div>`;
+      }
+      function updatePreorderDetailsUI() {
+        const input = document.getElementById("preorderQtyInput");
+        if (!(input instanceof HTMLInputElement)) return;
+        const card = input.closest(".preorder-purchase");
+        if (!(card instanceof HTMLElement)) return;
+        const code = String(card.querySelector("[data-add-preorder]")?.getAttribute("data-add-preorder") ?? "").trim();
+        const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(code));
+        if (!p || !p.isPreorder) return;
+        const qtyRaw = Number(input.value);
+        const qty = Math.max(1, Math.floor(Number.isFinite(qtyRaw) ? qtyRaw : 1));
+        for (const method of ["air", "sea"]) {
+          const el = card.querySelector(`[data-preorder-price="${method}"]`);
+          if (el instanceof HTMLElement) el.textContent = sypText(preorderTierPrice(p, qty, method));
+        }
+        const selected = card.querySelector('input[name="preorderShipping"]:checked');
+        const hint = card.querySelector("#preorderPriceHint");
+        if (hint instanceof HTMLElement) {
+          if (selected instanceof HTMLInputElement) {
+            const method = selected.value === "air" ? "air" : "sea";
+            hint.textContent = `${preorderMethodLabel(method)} — سعر القطعة: ${sypText(preorderTierPrice(p, qty, method))} — الكمية: ${qty}`;
+          } else {
+            hint.textContent = "اختر طريقة الشحن لعرض السعر.";
+          }
+        }
+      }
       function renderProductDetails(code) {
         const c = String(code ?? "").trim();
         state.lastProductCode = c;
@@ -3188,14 +3391,15 @@ function debounce(fn, ms) {
           return;
         }
         els.productTitle.textContent = p.name || "تفاصيل المنتج";
-        els.productMeta.textContent = p.code ? `CODE: ${p.code}` : "—";
+        els.productMeta.textContent = p.displayCode || p.code ? `CODE: ${p.displayCode || p.code}` : "—";
         const favOn = isFavorite(p.code);
-        const disText = disTextForProduct(p);
+        const disText = p.isPreorder ? "" : disTextForProduct(p);
         const priceInfo = productPriceInfo(p);
         updateOGMeta(p);
         
         // Generate candidates combining all codes (main code + photoList)
-        const allCodes = [p.code];
+        const photoCode = p.isPreorder ? p.preorderParentCode || p.code : p.code;
+        const allCodes = [photoCode];
         if (Array.isArray(p.photoList)) {
           for (const ex of p.photoList) {
             if (ex && typeof ex === "string") allCodes.push(ex.trim());
@@ -3224,7 +3428,7 @@ function debounce(fn, ms) {
           }
         }
         const hasNav = thumbItems.length > 1;
-        const btn = productActionButton(p, "إضافة إلى السلة");
+        const btn = p.isPreorder ? "" : productActionButton(p, "إضافة إلى السلة");
         if (normalizeCodeKey(state.suggestExpandedCode) !== normalizeCodeKey(p.code)) state.suggestLimit = 5;
         const suggestedAll = computeSuggestedProducts(p);
         const expanded = normalizeCodeKey(state.suggestExpandedCode) === normalizeCodeKey(p.code);
@@ -3280,6 +3484,9 @@ function debounce(fn, ms) {
           </div>
         `;
         const noticeHtml = p.isUnavailable ? `<div class="unavailable-notice">${escapeHtml(UNAVAILABLE_ABOUT_TEXT)}</div>` : "";
+        const preorderNoticeHtml = p.isPreorder
+          ? `<div class="preorder-notice">${escapeHtml(PREORDER_ABOUT_TEXT)}</div>`
+          : "";
         
         els.productDetails.innerHTML = `
           <div style="display:grid;gap:12px">
@@ -3315,18 +3522,20 @@ function debounce(fn, ms) {
               ${thumbs ? `<div class="gallery-rail">${thumbs}</div>` : ""}
             </div>
             <div class="card-body" style="gap:10px">
+              ${p.isPreorder ? `<div class="preorder-badge" style="position:static;width:fit-content;">${escapeHtml(PREORDER_CATEGORY_NAME)}</div>` : ""}
               ${p.isSoon ? `<div class="soon-badge" style="position:static;width:fit-content;">قريباً</div>` : ""}
               ${p.isSoon && p.arrivalDate ? `<div class="soon-date">يتوفر بتاريخ ${escapeHtml(p.arrivalDate)}</div>` : ""}
               ${noticeHtml}
+              ${preorderNoticeHtml}
               ${p.about1 ? `<div class="desc" style="font-size:14px;line-height:1.75;color:var(--primary-3);font-weight:900;">${formatAboutTextPlain(p.about1)}</div>` : ""}
               ${p.about2 ? `<div class="desc" style="font-size:14px;line-height:1.75;">${formatAboutTextPlain(p.about2)}</div>` : ""}
               ${disText ? `<div class="dis-badge">${escapeHtml(disText)}</div>` : ""}
               <div class="prices">
                 <span class="price-now">${escapeHtml(priceInfo.text)}</span>
-                ${priceInfo.hasRange ? "" : `<span class="price-old">${escapeHtml(sypText(marketingOldPrice(p.price)))}</span>`}
+                ${priceInfo.hasRange || p.isPreorder ? "" : `<span class="price-old">${escapeHtml(sypText(marketingOldPrice(p.price)))}</span>`}
               </div>
-              <div class="code">${escapeHtml(p.code)}</div>
-              <div class="actions" style="margin-top:4px">${btn}</div>
+              <div class="code">${escapeHtml(p.displayCode || p.code)}</div>
+              ${p.isPreorder ? preorderPurchaseHtml(p) : `<div class="actions" style="margin-top:4px">${btn}</div>`}
               <div class="actions" style="margin-top:0">
                 <button class="btn btn-ghost" type="button" data-share="${escapeHtmlAttr(p.code)}">مشاركة المنتج</button>
                 <button class="btn btn-ghost" type="button" data-qa="1" style="border:1px solid #d11;color:#d11;font-weight:900">أسئلة شائعة</button>
@@ -3375,6 +3584,18 @@ function debounce(fn, ms) {
         return `${base}#product=${encodeURIComponent(c)}`;
       }
       function discountSummaryForShare(p) {
+        if (p?.isPreorder) {
+          const info = p.preorder || {};
+          const lines = [];
+          if (Number(info.air) > 0) lines.push(`شحن جوي: ${sypText(info.air)}`);
+          if (Number(info.sea) > 0) lines.push(`شحن بحري: ${sypText(info.sea)}`);
+          lines.push(`أقل كمية: ${preorderMinQty(p)}`);
+          if (String(info.qtyNote || "").trim()) lines.push(`ملاحظة الكمية: ${String(info.qtyNote).trim()}`);
+          for (const t of Array.isArray(info.tiers) ? info.tiers : []) {
+            lines.push(`من ${t.qty} قطع | جوي: ${sypText(t.air || info.air)} | بحري: ${sypText(t.sea || info.sea)}`);
+          }
+          return lines.filter(Boolean).join("\n") || "—";
+        }
         const rules = Array.isArray(p?.disRules) ? p.disRules : [];
         if (!rules.length) return "—";
         const base = Number(p?.price) || 0;
@@ -3393,6 +3614,7 @@ function debounce(fn, ms) {
         return lines.length ? lines.join("\n") : "—";
       }
       function productStatusLabelForShare(p) {
+        if (p?.isPreorder) return PREORDER_CATEGORY_NAME;
         if (p?.isUnavailable) return "غير متوفر";
         if (p?.isSoon) return p.arrivalDate ? `قريباً — يتوفر بتاريخ ${String(p.arrivalDate)}` : "قريباً";
         if (p?.isOut) return "منتهي الكمية";
@@ -3410,8 +3632,8 @@ function debounce(fn, ms) {
         const status = productStatusLabelForShare(p);
         const lines = [];
         lines.push(`اسم المنتج: ${name || "—"}`);
-        lines.push(`الكود: ${code || "—"}`);
-        lines.push(`السعر: ${priceInfo.hasRange ? priceInfo.text : sypText(Number(p?.price) || 0)}`);
+        lines.push(`الكود: ${String(p?.displayCode || code) || "—"}`);
+        lines.push(`السعر: ${p?.isPreorder || priceInfo.hasRange ? priceInfo.text : sypText(Number(p?.price) || 0)}`);
         lines.push(`حالة المنتج: ${status}`);
         lines.push(`الخصومات:`);
         lines.push(dis ? dis : "—");
@@ -3586,7 +3808,7 @@ function debounce(fn, ms) {
           itemNo++;
           lines.push(``);
           lines.push(`#${itemNo}`);
-          lines.push(`الكود: ${p.code}`);
+          lines.push(`الكود: ${p.displayCode || p.code}${p.isPreorder ? ` — ${preorderMethodLabel(p.selectedShipping)}` : ""}`);
           lines.push(`الاسم: ${p.name}`);
           lines.push(`الكمية: ${qty}`);
           lines.push(`سعر القطعة: ${formatSypAmount(unitSyp)}`);
@@ -3620,14 +3842,17 @@ function debounce(fn, ms) {
         state.unavailableSet.clear();
         state.soonSet.clear();
         state.soonDates = new Map();
+        state.preorderSet.clear();
+        state.preorderMap = new Map();
         state.homeProducts = [];
         state.categories = [];
         
-        const [res, resA, resB, resSoon] = await Promise.all([
+        const [res, resA, resB, resSoon, resPreorder] = await Promise.all([
           fetchTextCached("data/categories.csv", 60 * 1000),
           fetchTextCached("data/SubcategoriesA.csv", 60 * 1000),
           fetchTextCached("data/SubcategoriesB.csv", 60 * 1000),
           fetchTextCached("data/soon_dates.csv", 60 * 1000),
+          fetchTextCached("data/preorder.csv", 60 * 1000),
         ]);
         if (!res) return;
         
@@ -3643,11 +3868,12 @@ function debounce(fn, ms) {
         const homeIdx = headers.findIndex(h => h === "صفحة رئيسية");
         const unavailableIdx = headers.findIndex(h => h === "غير متوفر");
         const soonIdx = headers.findIndex(h => h === "قريباً");
+        const preorderIdx = headers.findIndex(h => h === PREORDER_CATEGORY_NAME);
         
         // Map other columns to categories
         const customCats = [];
         for (let i = 0; i < headers.length; i++) {
-          if (i !== outIdx && i !== hotIdx && i !== homeIdx && i !== unavailableIdx && i !== soonIdx && headers[i]) {
+          if (i !== outIdx && i !== hotIdx && i !== homeIdx && i !== unavailableIdx && i !== soonIdx && i !== preorderIdx && headers[i]) {
             customCats.push({ index: i, name: headers[i], codes: new Set() });
           }
         }
@@ -3660,6 +3886,7 @@ function debounce(fn, ms) {
           if (homeIdx !== -1 && row[homeIdx]) homeCodes.push(normalizeCodeKey(row[homeIdx]));
           if (unavailableIdx !== -1 && row[unavailableIdx]) state.unavailableSet.add(normalizeCodeKey(row[unavailableIdx]));
           if (soonIdx !== -1 && row[soonIdx]) state.soonSet.add(normalizeCodeKey(row[soonIdx]));
+          if (preorderIdx !== -1 && row[preorderIdx]) state.preorderSet.add(normalizeCodeKey(row[preorderIdx]));
           
           for (const cat of customCats) {
             if (row[cat.index]) {
@@ -3682,6 +3909,44 @@ function debounce(fn, ms) {
           }
         }
         
+        // Preorder entries (data/preorder.csv): independent cards linked to existing product codes
+        if (resPreorder && resPreorder.text) {
+          const pt = parseCsvText(resPreorder.text);
+          const ph = (pt.headers || []).map((h) => safeLower(String(h ?? "").replace(/^\uFEFF/, "").trim()));
+          const col = (names) => ph.findIndex((h) => names.includes(h));
+          const iCode = col(["code"]);
+          const iAir = col(["air", "air_price", "airprice"]);
+          const iSea = col(["sea", "sea_price", "seaprice"]);
+          const iMin = col(["min_qty", "minqty", "min"]);
+          const iNote = col(["qty_note", "qtynote", "note"]);
+          const iTiers = col(["tiers", "tier_prices", "tier"]);
+          if (iCode !== -1) {
+            for (const row of pt.rows || []) {
+              const rawCode = String(row[iCode] ?? "").trim();
+              const key = normalizeCodeKey(rawCode);
+              if (!key) continue;
+              const air = iAir !== -1 ? parsePriceNumber(row[iAir]) : 0;
+              const sea = iSea !== -1 ? parsePriceNumber(row[iSea]) : 0;
+              const minQty = iMin !== -1 ? Math.max(1, Math.floor(Number(row[iMin]) || 1)) : 1;
+              const qtyNote = iNote !== -1 ? String(row[iNote] ?? "").trim() : "";
+              const tiers = [];
+              if (iTiers !== -1 && row[iTiers]) {
+                for (const part of String(row[iTiers]).split("|")) {
+                  const seg = part.split(":");
+                  if (seg.length < 3) continue;
+                  const qty = Math.max(1, Math.floor(Number(seg[0]) || 0));
+                  const tAir = parsePriceNumber(seg[1]);
+                  const tSea = parsePriceNumber(seg[2]);
+                  if (!qty) continue;
+                  tiers.push({ qty, air: tAir, sea: tSea });
+                }
+              }
+              tiers.sort((a, b) => a.qty - b.qty);
+              state.preorderMap.set(key, { code: rawCode, air, sea, minQty, qtyNote, tiers });
+            }
+          }
+        }
+
         // Populate home products (must run after products are loaded, so we save the codes)
         state.homeCodesList = homeCodes;
         
@@ -3772,6 +4037,7 @@ function debounce(fn, ms) {
         const rest = [];
         for (const other of state.allProducts) {
           if (!other) continue;
+          if (other.isPreorder) continue;
           if (other.isOut || other.isUnavailable) continue;
           const ok = normalizeCodeKey(other.code);
           if (!ok || ok === key) continue;
@@ -4151,7 +4417,37 @@ function debounce(fn, ms) {
               productsByCode.set(key, p);
             }
           }
-          state.allProducts = Array.from(productsByCode.values());
+          const baseProducts = Array.from(productsByCode.values());
+          const preorderProducts = [];
+          for (const orig of baseProducts) {
+            const key = normalizeCodeKey(orig.code);
+            if (!state.preorderSet.has(key)) continue;
+            const info = state.preorderMap.get(key);
+            if (!info) continue;
+            const virtualCode = `PRE-${orig.code}`;
+            if (productsByCode.has(normalizeCodeKey(virtualCode))) continue;
+            preorderProducts.push({
+              code: virtualCode,
+              displayCode: orig.code,
+              preorderParentCode: orig.code,
+              name: orig.name,
+              about1: orig.about1,
+              about2: orig.about2,
+              price: Number(info.air) || Number(info.sea) || 0,
+              photoList: orig.photoList,
+              disRules: [],
+              disRaw: "",
+              disNote: "",
+              isOut: false,
+              isUnavailable: false,
+              isSoon: false,
+              isPreorder: true,
+              arrivalDate: "",
+              preorder: info,
+              search: `${orig.code} ${orig.name} ${orig.about1} ${orig.about2} ${PREORDER_CATEGORY_NAME}`.trim(),
+            });
+          }
+          state.allProducts = [...baseProducts, ...preorderProducts];
           renderCategoryPills();
           stillLoading = false;
           clearTimeout(slowTimer);
@@ -5305,6 +5601,17 @@ function debounce(fn, ms) {
             if (code) toggleFavorite(code);
             return;
           }
+          const addPre = t.closest("[data-add-preorder]");
+          if (addPre instanceof HTMLElement) {
+            const code = String(addPre.getAttribute("data-add-preorder") ?? "").trim();
+            const box = addPre.closest(".preorder-purchase");
+            const qtyInput = box?.querySelector("#preorderQtyInput");
+            const selected = box?.querySelector('input[name="preorderShipping"]:checked');
+            const method = selected instanceof HTMLInputElement ? selected.value : "";
+            const qty = qtyInput instanceof HTMLInputElement ? Number(qtyInput.value) : NaN;
+            if (code) addPreorderToCart(code, method, qty);
+            return;
+          }
           const add = t.closest("[data-add]");
           if (add instanceof HTMLElement) {
             const code = add.getAttribute("data-add");
@@ -5375,6 +5682,13 @@ function debounce(fn, ms) {
             }
           }
         });
+        const onPreorderControlChange = (e) => {
+          const t = e.target;
+          if (!(t instanceof HTMLElement)) return;
+          if (t.id === "preorderQtyInput" || t.matches('input[name="preorderShipping"]')) updatePreorderDetailsUI();
+        };
+        els.productDetails.addEventListener("input", onPreorderControlChange);
+        els.productDetails.addEventListener("change", onPreorderControlChange);
         els.productDetails.addEventListener(
           "submit",
           async (e) => {
@@ -5465,7 +5779,7 @@ function debounce(fn, ms) {
           if (inc instanceof HTMLElement) {
             const code = inc.getAttribute("data-inc");
             if (!code) return;
-            const it = state.cart.get(normalizeCodeKey(code));
+            const it = getCartItem(code);
             if (!it) return;
             return setCartQty(code, Number(it.qty) + 1);
           }
@@ -5473,7 +5787,7 @@ function debounce(fn, ms) {
           if (dec instanceof HTMLElement) {
             const code = dec.getAttribute("data-dec");
             if (!code) return;
-            const it = state.cart.get(normalizeCodeKey(code));
+            const it = getCartItem(code);
             if (!it) return;
             return setCartQty(code, Math.max(1, Number(it.qty) - 1));
           }
@@ -5513,7 +5827,7 @@ function debounce(fn, ms) {
           if (inc instanceof HTMLElement) {
             const code = inc.getAttribute("data-inc");
             if (!code) return;
-            const it = state.cart.get(normalizeCodeKey(code));
+            const it = getCartItem(code);
             if (!it) return;
             return setCartQty(code, Number(it.qty) + 1);
           }
@@ -5521,7 +5835,7 @@ function debounce(fn, ms) {
           if (dec instanceof HTMLElement) {
             const code = dec.getAttribute("data-dec");
             if (!code) return;
-            const it = state.cart.get(normalizeCodeKey(code));
+            const it = getCartItem(code);
             if (!it) return;
             return setCartQty(code, Math.max(1, Number(it.qty) - 1));
           }
@@ -5618,12 +5932,23 @@ function debounce(fn, ms) {
               if (!items.length) return showToast("لا تتوفر تفاصيل لهذا الطلب", 1800);
               let missing = 0;
               for (const line of items) {
-                const p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(String(line?.code ?? "")));
+                let p = state.allProducts.find((x) => normalizeCodeKey(x.code) === normalizeCodeKey(String(line?.code ?? "")));
                 const qty = Math.max(1, Number(line?.qty) || 1);
                 if (!p || p.isOut) { missing++; continue; }
+                if (p.isPreorder) {
+                  const method = line?.preorderShipping === "air" ? "air" : line?.preorderShipping === "sea" ? "sea" : "";
+                  if (!method) { missing++; continue; }
+                  p = {
+                    ...p,
+                    selectedShipping: method,
+                    price: method === "air" ? Number(p.preorder?.air) || 0 : Number(p.preorder?.sea) || 0,
+                  };
+                }
+                const min = p.isPreorder ? preorderMinQty(p) : 1;
+                const addQty = Math.max(min, qty);
                 const k = cartKey(p);
                 const cur = state.cart.get(k);
-                const nextQty = cur ? Math.max(1, Math.min(999, Number(cur.qty) + qty)) : Math.min(999, qty);
+                const nextQty = cur ? Math.max(min, Math.min(999, Number(cur.qty) + addQty)) : Math.min(999, addQty);
                 state.cart.set(k, { product: p, qty: nextQty });
               }
               saveCart();
@@ -6053,6 +6378,7 @@ function debounce(fn, ms) {
             items: Array.from(state.cart.values()).map((it) => ({
               code: it.product.code,
               qty: Math.max(1, Number(it.qty) || 1),
+              preorderShipping: it.product?.isPreorder ? it.product.selectedShipping || "sea" : "",
             })),
           };
           try {

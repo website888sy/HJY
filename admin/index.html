@@ -96,6 +96,7 @@
       <button class="side-btn" onclick="CustomerPhotos.open()">صور تقييمات العملاء</button>
       <button class="side-btn" onclick="GalleryManager.open()">معرض الصور والفيديو</button>
       <button class="side-btn" onclick="ShippingManager.open()">المحافظات والشحن</button>
+      <button class="side-btn" onclick="PreorderManager.open()">توصية مسبقاً (شحن جوي/بحري)</button>
     </div>
 
     <div class="side-section">
@@ -1015,6 +1016,33 @@
   </div>
 </div>
 
+<!-- ============ PREORDER MANAGER MODAL ============ -->
+<div id="preorderModal" class="modal-backdrop">
+  <div class="modal-box max-w-6xl">
+    <div class="modal-head">
+      <div>
+        <h3>
+          <span class="h-ico" style="background:#f5f3ff;color:#7c3aed">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          </span>
+          توصية مسبقاً — شحن جوي وبحري
+        </h3>
+        <p style="font-size:12px;color:#64748b">بطاقات مستقلة بأسعار شحن جوي/بحري، أقل كمية، ملاحظة كمية، وجدول أسعار حسب الكمية.</p>
+      </div>
+      <button class="modal-close" onclick="PreorderManager.close()" title="إغلاق">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body scrollbar flex-1">
+      <div id="preorderBody"></div>
+    </div>
+    <div class="modal-foot">
+      <button onclick="PreorderManager.close()" class="btn btn-ghost">إغلاق</button>
+      <div class="hint" style="margin:0">الحفظ محلي — ارفع بـ "نشر التعديلات".</div>
+    </div>
+  </div>
+</div>
+
 <!-- ============ SHIPPING MANAGER MODAL ============ -->
 <div id="shippingModal" class="modal-backdrop">
   <div class="modal-box max-w-6xl">
@@ -1217,7 +1245,7 @@
   }
 </script>
 <script src="js/admin-photo-utils.js?v=1"></script>
-<script src="js/admin.js?v=50"></script>
+<script src="js/admin.js?v=51"></script>
 <script src="js/admin-pro.js?v=3"></script>
 </body>
 </html>

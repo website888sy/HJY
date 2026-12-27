@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
 
 > اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
-> آخر تحديث: 2026-12-26 — الموقع: `main.css?v=21`, `main.js?v=30`, `sw.js hjy-site-v27` — ADMIN: `admin.js?v=50`, `admin-pro.css?v=4`, `admin/sw v52`.
+> آخر تحديث: 2026-12-27 — الموقع: `main.css?v=21`, `main.js?v=32`, `sw.js hjy-site-v27` — ADMIN: `admin.js?v=50`, `admin-pro.css?v=4`, `admin/sw v52`.
 
 ---
 
@@ -135,8 +135,11 @@ GitHub
 - زر واتساب في الشريط العلوي: النص الظاهر «واتساب» فقط.
 
 ### 2.7 الشحن والفروع
-- `loadShippingData()` يقرأ `governorates.csv`, `carriers.csv`, `branches.csv`.
+- `loadShippingData()` يقرأ `governorates.csv`, `carriers.csv`, `branches.csv` (Promise واحد مشترك يمنع التحميل المزدوج).
 - `branches.csv` فاصل `;`: `company;governorate;branch;note`.
+- `carriers.csv`: `اسم الشركة` أو `اسم الشركة;ملاحظة عامة` (الشركات الحالية: مسارات، قدموس، العودة، المفتي).
+- شركة **المفتي** (`ALMUFTI`): ملاحظتها العامة «شركة المفتي الدولية للشحن الدولي والداخلي (ALMUFTI)»، ولها 37 فرعًا في 16 محافظة/منطقة (دمشق، ريف دمشق، حلب، ريف حلب، حمص، طرطوس، ريف طرطوس، إدلب، ريف إدلب، درعا، ريف درعا، حماة، ريف حماة، لاذقية، ريف لاذقية، سويداء)، والعنوان والهاتف داخل عمود `note` لكل فرع.
+- ADMIN يدعم إضافة/تعديل/حذف الشركات والفروع وملاحظة عامة للشركة وملاحظة لكل فرع (`ShippingManager`).
 - `renderCompanyBranchesPage(company)`:
   - `branchPageState.gov` يبدأ فارغًا (لا محافظة افتراضية).
   - `branchPageResultsHtml()`:

@@ -4678,7 +4678,7 @@ function debounce(fn, ms) {
         if (k === "فروع الشحن") {
           state.infoReturnHash = "home";
           setInfoStatus("جاري التحميل...", false);
-          if (!(state.carriers || []).length && !(state.branches || []).length) {
+          if (!(state.branches || []).length) {
             try { await loadShippingData(); } catch {}
           }
           setInfoStatus("", false);
@@ -4903,7 +4903,10 @@ function debounce(fn, ms) {
           if (drag && drag.mode === "EDGE" && drag.id === e.pointerId) drag = null;
         });
       }
-      async function loadShippingData() {
+      let shippingDataPromise = null;
+      function loadShippingData() {
+        if (shippingDataPromise) return shippingDataPromise;
+        shippingDataPromise = (async () => {
         try {
           const res = await fetchTextCached("data/governorates.csv", 60 * 60 * 1000);
           if (res && res.text) {
@@ -4962,6 +4965,8 @@ function debounce(fn, ms) {
             }
           }
         } catch {}
+        })();
+        return shippingDataPromise;
       }
       function renderGovernorateOptions() {
         if (!(els.govInput instanceof HTMLSelectElement)) return;

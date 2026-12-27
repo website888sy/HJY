@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — الخريطة التقنية لمشروع HJY LAB
 
 > اقرأ `AGENTS.md` أولًا. هذا الملف يشرح **كيف يعمل الكود** وأين تجد كل مسؤولية.
-> آخر تحديث: 2026-12-27 — الموقع: `main.css?v=21`, `main.js?v=32`, `sw.js hjy-site-v27` — ADMIN: `admin.js?v=50`, `admin-pro.css?v=4`, `admin/sw v52`.
+> آخر تحديث: 2026-12-27 — الموقع: `main.css?v=22`, `main.js?v=32`, `sw.js hjy-site-v27` — ADMIN: `admin.js?v=50`, `admin-pro.css?v=4`, `admin/sw v52`.
 
 ---
 

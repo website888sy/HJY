@@ -72,8 +72,9 @@ GitHub
 | `data-csv/files.txt` | فهرس ملفات المنتجات (سطر لكل ملف) |
 | `photo/thumbs.txt` | فهرس الصور المصغرة للبطاقات (`photo/thumbs/thumb_<CODE>.webp`)، يُنتج عبر `tools/generate_photo_thumbs.py` |
 | `data-csv/*.csv` | منتجات: أعمدة متوقعة `code;name;about1;about2;price;photo;dis` (الفاصل يحدده `parseCsvText`) |
-| `data/categories.csv` | أعمدة ثابتة: `منتهي كمية`, `رائج`, `صفحة رئيسية`, `غير متوفر`, `قريباً` + أعمدة فئات مخصصة |
+| `data/categories.csv` | أعمدة ثابتة: `منتهي كمية`, `رائج`, `صفحة رئيسية`, `غير متوفر`, `قريباً`, `توصية مسبقاً` + أعمدة فئات مخصصة |
 | `data/soon_dates.csv` | تواريخ وصول المنتجات «قريباً» (`CODE;DATE`) — يُدار من محرر المنتج في ADMIN |
+| `data/preorder.csv` | بطاقات «توصية مسبقاً» المستقلة: `CODE;AIR;SEA;MIN_QTY;QTY_NOTE;TIERS` — الأسعار بالدولار، `TIERS` بصيغة `qty:air:sea\|qty:air:sea` — تُدار من `PreorderManager` في ADMIN |
 | `data/SubcategoriesA.csv` | الفئات الرئيسية → الفئات الفرعية |
 | `data/SubcategoriesB.csv` | الفئات الفرعية → أكواد المنتجات |
 | `data/home.txt` | أكواد المنتجات الرئيسية (بالترتيب) |
@@ -90,17 +91,27 @@ GitHub
 - `toSyp(usd)` = `Math.round(usd * rate)`.
 - `sypText(usd)` و`sypRangeText(low, high)` هما المسؤولان عن عرض السعر.
 - `productPriceInfo(p)`:
-  - `high` = سعر qty=1 (بعد قواعد `dis` إن وجدت).
-  - `low` = أقل سعر بعد تطبيق أفضل قاعدة كمية.
+  - للمنتج العادي: `high` = سعر qty=1 (بعد قواعد `dis` إن وجدت)، `low` = أقل سعر بعد تطبيق أفضل قاعدة كمية.
+  - لبطاقة «توصية مسبقاً»: `high` = أعلى سعر أساسي (الجوي أساسًا)، `low` = أقل سعر بين الجوي/البحري وجدول الكميات (أفضل خصم كمية)؛ `hasRange`/`text` عبر `sypRangeText` أو `sypText`.
   - إن وُجد نطاق حقيقي → `sypRangeText(low, high)`، وإلا `sypText(high)`.
 - **حالات المنتج:** `loadCategorization` يقرأ أعمدة `منتهي كمية`/`غير متوفر`/`قريباً` إلى مجموعات (`outSet`, `unavailableSet`, `soonSet`) ويقرأ `soon_dates.csv` إلى `soonDates` (مفتاح lowercase). `loadProducts` يضبط `isUnavailable`, `isSoon`, `isOut`, `arrivalDate` مع أولوية: غير متوفر > قريباً > منتهي كمية.
-- **الترتيب:** `productStatusRank` / `sortProductsByStatus`: قريباً (0) ← متوفر (1) ← منتهي كمية (2) ← غير متوفر (3).
+- **الترتيب:** `productStatusRank` / `sortProductsByStatus`: متوفر/قريباً (1) ← منتهي كمية (2) ← غير متوفر (3). أُزيلت أولوية «قريباً» (لم تعد rank 0) ليظهر ترتيبًا طبيعيًا حسب البحث/الترتيب.
   - نتائج البحث والمتجر (ALL): تُظهر الكل مع الترتيب أعلاه (غير متوفر في الآخر).
-  - صفحات الفئات (CAT/SUB/HOT/FAVORITES): تستبعد «غير متوفر»؛ صفحة CAT تستبعده أيضًا في `renderCategoryPage`.
+  - صفحات الفئات (CAT/SUB/HOT/FAVORITES): تستبعد «غير متوفر»؛ صفحة CAT تستبعده أيضًا في `renderCategoryPage`. بطاقات «توصية مسبقاً» (بكود افتراضي `PRE-<CODE>`) لا تنتمي لأي فئة أخرى ولا تظهر في صفحات CAT/SUB/HOT/OUT، وتظهر في فئة `PREORDER` ونتائج المتجر/البحث.
   - «قريباً» له زر فئة جانبي `SOON` (`.pill-soon`) وصفحة `#shop&cat=SOON` مرتبة بالتاريخ.
-  - الرئيسية تستبعد «غير متوفر».
-  - `computeSuggestedProducts` يستبعد `isOut` و`isUnavailable`، و`addToCart`/`loadCart` يمنعان out/unavailable/soon.
+  - الرئيسية تستبعد «غير متوفر» (ولا تتضمن بطاقات «توصية مسبقاً» إلا إذا أُضيف كودها الأصلي للرئيسية).
+  - `computeSuggestedProducts` يستبعد `isOut` و`isUnavailable` و`isPreorder`، و`addToCart`/`loadCart` يمنعان out/unavailable/soon.
 - **الوصف التلقائي لغير متوفر:** `UNAVAILABLE_ABOUT_TEXT` يظهر كأول فقرة داخل تفاصيل المنتج (`.unavailable-notice`) قبل about1/about2 الأصليين.
+- **توصية مسبقاً (الموقع):**
+  - `loadCategorization` يجلب `data/preorder.csv` بالتوازي مع `categories.csv`/`soon_dates.csv`، يبني `preorderMap` (مفتاح lowercase) و`preorderSet` من العمود الثابت «توصية مسبقاً».
+  - `loadProducts` يبني لكل منتج مطابق نسخة مستقلة: `code = "PRE-<CODE>"`, `displayCode`, `preorderParentCode`, `isPreorder: true`, `preorder` (AIR/SEA/MIN_QTY/QTY_NOTE/TIERS)، مع تجاهل حالات المخزون الأصلية.
+  - helpers: `preorderMinQty`, `preorderTierPrice` (أكبر كمية ≤ المطلوبة)، `preorderPriceRange`, `preorderMethodLabel`.
+  - `applyFilters`: حالة `PREORDER` تصفي `p.isPreorder`؛ البحث العام يبقي الكل.
+  - `renderCard`: `.card.is-preorder` + شارة `.preorder-badge` + `.preorder-meta` (أقل كمية + ملاحظة الكمية)، زر «اختر الشحن» يفتح التفاصيل؛ الصور تُبنى من `preorderParentCode`.
+  - `renderProductDetails`: نص `PREORDER_ABOUT_TEXT` كأول فقرة (`.preorder-notice`) قبل about1/about2؛ `preorderPurchaseHtml` يعرض خيارَي الجوي/البحري، حقل الكمية (min = أقل كمية)، جدول الأسعار، تحديث السعر عبر `updatePreorderDetailsUI`، وزر `data-add-preorder`.
+  - `addPreorderToCart(code, method, qty)` يتحقق من الشحن والكمية الدنيا ثم يضيف نسخة بسعر الشحن المختار؛ `cartKey(p)` للمنتج العادي = الكود lowercase، وللتوصية = `code|air|sea` حتى يفصل السطرين. `loadCart/saveCart` يحفظان `preorderShipping`؛ `setCartQty` يفرض أقل كمية مع toast؛ `unitPriceForQty` يطبق جدول الكميات على النسخة حسب `selectedShipping`.
+  - السلة/الفاتورة تعرضان «الكود — شحن جوي/بحري» لتمييز السطر، دون نصوص «توصية مسبقاً» الطويلة؛ مشاركة المنتج تتضمن تفاصيل الشحن والكميات.
+  - السلة/الطلبات: `historyEntry.items` تحفظ `preorderShipping` لإعادة الإضافة؛ `renderCart`/`renderCheckoutCartSummary` يستخدمان `cartKey(p)` في `data-remove/inc/dec/qty`.
 - قواعد `dis`: صيغة النسبة `qty P = percent%` وصيغة السعر `qty +p = price` مع ملاحظات بين علامات تنصيص أو `--...--`.
 - الأسعار في الموقع بالليرة السورية فقط؛ لا تُعرض USD في البطاقات.
 
@@ -111,7 +122,8 @@ GitHub
   - `HOT` → `isHotCode(code)` (من `state.hotSet`).
   - `OUT` → `p.isOut` (من `state.outSet`).
   - `CAT:...` / `SUB:...` → الفئات.
-- ترتيب النتائج: المتاح أولًا ثم غير المتوفر.
+- `SOON` → `p.isSoon` (مرتبة بالتاريخ)، `PREORDER` → `p.isPreorder` (بطاقات «توصية مسبقاً»).
+- ترتيب النتائج: المتاح/قريباً/توصية مسبقاً (ترتيب طبيعي) ← منتهي كمية ← غير متوفر.
 - `renderCard(p, eager)` هي دالة بطاقة المنتج (تُستخدم في الرئيسية والمتجر والأقسام والمفضلة).
   - تضيف `is-hot` إذا كان المنتج HOT، و`is-out` إذا كان `isOut`، مع `data-hot` و`data-out`.
   - زر الإضافة يكون معطلًا ونصه «منتهي الكمية» للمنتج غير المتوفر.
@@ -123,6 +135,7 @@ GitHub
 - `--royal-gold: #c9a227` / `--royal-gold-bright: #d4af37` / `--royal-gold-deep: #6b4e00` / `--royal-gold-soft: #fffbeb`: للعروض المغرية (ذهب ملكي غير برتقالي).
 - `--fav-red: #c62828` / `--fav-red-deep: #9f1c1c` / `--fav-red-soft: #fdecec`: للمفضلة.
 - `--out-stock-gray: #9ca3af`: حدود المنتجات غير المتوفرة.
+- `--preorder: #7c3aed` / `--preorder-deep: #5b21b6` / `--preorder-soft: #f5f3ff`: بطاقات وزر «توصية مسبقاً» (`.card.is-preorder`, `.preorder-badge`, `.pill-preorder`, `.preorder-notice`, `.preorder-purchase`, `.preorder-ship-option`, `.preorder-tiers`).
 - `--primary`, `--primary-2`, `--primary-3`, `--danger`, `--success`, `--border`, `--muted`, `--shadow`, `--ring`.
 
 قواعد الحالة الحالية:
@@ -131,7 +144,7 @@ GitHub
 - `.hot-badge`: شارة «مميز» بلون ذهبي ملكي.
 - `.pill.pill-hot` (عروض مغرية)، `.pill.pill-out` (منتهي كمية)، و`.pill.pill-fav` (مفضلة): تُطبَّق على أزرار الفئات في الشريط العلوي (إن وُجد) وقائمة الفئات الجانبية `#catsSidebarList`، بما في ذلك حالة `aria-pressed="true"`.
 - `.fav-btn` (قلب المفضلة على البطاقات) و`.btn.btn-fav` (`#homeFavoritesBtn`): أحمر؛ حالة `aria-pressed="true"` للقلب خلفية حمراء وقلب أبيض.
-- **محاذاة البطاقات:** `.grid:not([data-view="list"]) .card { grid-template-rows: auto 1fr; }`، و`.card-body` يصبح flex عموديًا، و`.actions { margin-top: auto; }`، مع `min-height` لاسم المنتج (سطران في default). هذا يثبّت أزرار «تفاصيل / إضافة / منتهي الكمية» أسفل كل بطاقة في الصف بغض النظر عن شارة الخصم أو طول العنوان. وضع `list` يبقى بتخطيطه الأفقي.
+- **محاذاة البطاقات:** `.grid:not([data-view="list"]) .card { grid-template-rows: auto 1fr; }`، و`.card-body` يصبح flex عموديًا، و`.prices { margin-top: auto; }` ثم `.actions` أسفله مباشرة؛ الاسم كامل بدون `line-clamp`/`...` (أُزيل القص من default وباقي الأوضاع) مع `min-height` أدنى للاسم. هذا يثبّت حقول الأسعار والأزرار أسفل كل بطاقة في الصف، وارتفاع البطاقة يتمدد حسب طول الاسم. وضع `list` يبقى بتخطيطه الأفقي.
 - زر واتساب في الشريط العلوي: النص الظاهر «واتساب» فقط.
 
 ### 2.7 الشحن والفروع
@@ -198,11 +211,16 @@ GitHub
 - **الصفحات:** `admin/index.html` (المنتجات/الأقسام/الشحن/الصور/الإعدادات)، `admin/site.html` (صفحات الموقع).
 - **الخط:** `admin/css/admin-pro.css` يعرّف `@font-face` لـ `IOS 15 Heavy` من `../../ios-15-heavy.ttf` ويطبقه على `body` والأزرار والحقول؛ الصفحتان تعملان preload للملف.
 - **حالات المنتج في ADMIN:**
-  - أعمدة الفئات الثابتة: `منتهي كمية`, `رائج`, `صفحة رئيسية`, `غير متوفر`, `قريباً`.
-  - محرر المنتج: `cat_out`, `cat_unavailable`, `cat_soon` (حصرية عبر `Products.onStatusCheckboxChange`)، و`f_arrival` (تاريخ الوصول) يظهر فقط عند تفعيل «قريباً».
-  - جدول المنتجات: `renderTable` يرتب صفوف «غير متوفر» في آخر الجدول تلقائيًا (عرض فقط، ترتيب CSV لا يتغير)، ويعرض شارات للحالات.
+  - أعمدة الفئات الثابتة: `منتهي كمية`, `رائج`, `صفحة رئيسية`, `غير متوفر`, `قريباً`, `توصية مسبقاً`.
+  - محرر المنتج: `cat_out`, `cat_unavailable`, `cat_soon` (حصرية عبر `Products.onStatusCheckboxChange`)، و`f_arrival` (تاريخ الوصول) يظهر فقط عند تفعيل «قريباً». عند الحفظ تُحفظ عضوية «توصية مسبقاً» دون تغيير، وإذا تغيّر كود المنتج يُنقل سطر `preorder.csv` للكود الجديد.
+  - جدول المنتجات: `renderTable` يرتب صفوف «غير متوفر» في آخر الجدول تلقائيًا (عرض فقط، ترتيب CSV لا يتغير)، ويعرض شارات للحالات بما فيها شارة «توصية مسبقاً» البنفسجية.
   - تواريخ الوصول: `App.soonDates` + `App.soonDatesDirty` + `buildSoonDatesCsv()`؛ تُحفظ كمسودة `data/soon_dates.csv` وتُنشر مع بقية المسودات.
   - زر التوفير السريع `toggleStock` يخص «منتهي كمية» فقط، وعند تفعيله يزيل المنتج من «غير متوفر» و«قريباً» ويحذف تاريخ وصوله.
+- **توصية مسبقاً في ADMIN (`PreorderManager`):**
+  - زر جانبي «توصية مسبقاً (شحن جوي/بحري)» يفتح `#preorderModal` (صفحة مستقلة داخل اللوحة)؛ النموذج يختار منتجًا موجودًا من `App.globalIndex` عبر `datalist` (250 منتجًا)، ويُدخل سعر الجوي $، سعر البحري $، أقل كمية، ملاحظة كمية، وجدول صفوف (كمية/جوي/بحري).
+  - `App.loadPreorder()`/`buildPreorderCsv()`/`preorderDirty` تتعامل مع `data/preorder.csv` بالمسودات؛ إضافة/حذف البطاقة تحدّث أيضًا العمود الثابت «توصية مسبقاً» في `data/categories.csv` وتضبط `categoriesDirty`.
+  - الحذف/النسخ/تعديل المنتج تنظّف أو تنقل `preorder` تلقائيًا؛ التصنيف الجماعي بوضع «استبدال» لا يمس عضوية «توصية مسبقاً».
+  - عند النشر تُرفع `data/preorder.csv` مع بقية المسودات، ثم يُعاد تحميلها؛ `LocalSync.syncAll` يكتبها محليًا.
 - **الوحدات:**
   - `admin/js/admin.js` — المنطق الرئيسي (كبير؛ قيد التقسيم التدريجي).
   - `admin/js/admin-photo-utils.js` — `genPhotoCandidates`، معاينة الصور المعلّقة، fallback.
@@ -213,8 +231,8 @@ GitHub
   - كل تعديل يُحفظ محليًا (LocalSync/drafts) ويظهر كـ «تعديلات غير منشورة».
   - لا يُرفع لـ GitHub إلا بزر «نشر التعديلات».
   - تعدد النوافذ محمي عبر `BroadcastChannel('hjy_admin_publish')`.
-- **الصور:** `genPhotoCandidates` في `admin-photo-utils.js` محدود بـ 24 رابطًا ويعتمد على `App.photoIndexMap`.
-- **الكاش:** `admin/sw.js` يحمل `CACHE_NAME = 'hjy-admin-cache-v52'`؛ يجب رفعه عند تغيير أصول ADMIN.
+- **الصور:** `genPhotoCandidates` في `admin-photo-utils.js` محدود بـ 24 رابطًا ويعتمد على `App.photoIndexMap`. `GH.regenerateManifests()` يستبعد `photo/thumbs/` و`photo/thumbs.txt` من `photo/files.txt` حتى لا تتلوث مكتبة الصور بالمصغرات.
+- **الكاش:** `admin/sw.js` يحمل `CACHE_NAME = 'hjy-admin-cache-v53'`؛ يجب رفعه عند تغيير أصول ADMIN.
 - **الفحص:** `admin/check_data.py` يتحقق من فهارس المنتجات/الصور/about/QA/الأيقونات.
 
 ---
@@ -246,7 +264,7 @@ GitHub
 
 - `js/main.js` ملف كبير (Monolith) — التقسيم التدريجي ممكن لكنه يحتاج اختبارًا دقيقًا.
 - `admin/js/admin.js` كبير أيضًا؛ بدأ فصله (`admin-photo-utils.js`, `admin-pro.js`).
-- صور المنتجات تُستخدم كاملة (لا توجد `thumb_` فعلية بعد)؛ تحسين الصور المصغرة فكرة لاحقة.
+- صور المنتجات: تستخدم البطاقات `photo/thumbs/` (245 صورة) بينما تستخدم التفاصيل الصور الكاملة.
 - Google Analytics خارجي (async) وأداء أول زيارة يتأثر بشبكة العميل.
 - لا يوجد Git محلي؛ التتبع يعتمد على GitHub + سجلات المشروع.
 - بعض ملاحظات `README`/`PROJECT_LOG` القديمة تاريخية وقد لا تعكس الحالة الحالية؛ **الأحدث في الأعلى هو المرجع**.

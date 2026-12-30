@@ -6,11 +6,11 @@
   "currency": "USD",
   "unit": "new_syp",
   "buy_old": 14200.0,
-  "sell_old": 14300.0,
+  "sell_old": 14275.0,
   "buy_new": 142.0,
-  "sell_new": 143.0,
+  "sell_new": 142.75,
   "change": 0.0,
-  "updated_at": "2026-12-30T00:11:44+03:00",
-  "fetched_at": "2026-12-30T00:42:07+03:00",
-  "fetched_at_utc": "2026-12-29T21:42:07Z"
+  "updated_at": "2026-12-30T13:29:58+03:00",
+  "fetched_at": "2026-12-30T18:49:23+03:00",
+  "fetched_at_utc": "2026-12-30T15:49:23Z"
 }
